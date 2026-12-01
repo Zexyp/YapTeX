@@ -25,9 +25,13 @@ if platform.system() == "Windows":
 class _AncorAddingParser(_WritingParser):
     def handle_starttag(self, tag, attrs):
         if "id" in (dattrs := dict(attrs)):
-            self.out.write(f"<a name=\"{html.encode(dattrs["id"])}\"></a>")
+            self.write(f"<a name=\"{html.escape(dattrs["id"])}\"></a>")
 
         super().handle_starttag(tag, attrs)
+
+    def handle_data(self, data):
+        data = data.replace("↩︎", "<-") # footnotes are cooked
+        super().handle_data(data)
 
 class PdfRenderer(Renderer):
     """renderer for pdf"""

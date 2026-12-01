@@ -3,6 +3,7 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from html.parser import HTMLParser
+from html import escape as html_escape
 import io
 
 from ..log import log_error, log_debug, log_error, log_warning, log_info
@@ -52,13 +53,13 @@ class _WritingParser(ABC, HTMLParser):
         if self.output is None:
             return
         match self.output:
-            case io.TextIOWrapper():
+            case io.StringIO():
                 self.output.write(text)
             case HTMLParser():
                 self.output.feed(text)
 
     def handle_starttag(self, tag, attrs):
-        attr_str = " ".join(f'{k}="{html.escape(v)}"' for k, v in attrs)
+        attr_str = " ".join(f'{k}="{html_escape(v)}"' for k, v in attrs)
         self.write(f"<{tag}{(' ' + attr_str) if attr_str else ''}>")
 
     def handle_endtag(self, tag):
