@@ -29,11 +29,12 @@ class HtmlRenderer(Renderer):
         raise NotImplementedError
 
     # html does not need post processing
-    def render(self, file: str, output_dir: str, rargs: dict[str, str] = {}):
+    def render(self, file: str, output_dir: str, config: RendererConfig):
         assert os.path.isfile(file)
 
         styleshim = None
         def highlight(content, lang, attrs) -> str:
+            # TODO: raw attributes
             if not lang:
                 self.log_debug("empty lang")
                 return None

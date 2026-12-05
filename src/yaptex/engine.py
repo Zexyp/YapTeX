@@ -1,7 +1,7 @@
 """home of main machinery"""
 
 # TODO: import logging
-from io import TextIOWrapper
+from io import TextIOWrapper, StringIO
 from typing import Callable, Generator
 from collections import OrderedDict
 from datetime import datetime
@@ -10,13 +10,14 @@ import sys
 import os
 import re
 from dataclasses import dataclass
+import pprint
 
 import yaml
 
 from . import utils, renderer_types
 from .utils import str_escape, REGEX_ESCAPE_CHAR, FRONTMATTER_SEPARATOR, REGEX_VARIABLE_CHAR, VARIABLE_FORMAT_SEPARATOR, VARIABLE_CHAR, REGEX_MACRO_CHAR, MACRO_CHAR, ESCAPE_CHAR, DIRECTIVE_CHAR, REGEX_IDENTIFIER, MACRO_ARG_SEPARATOR
 from .log import log_debug, log_warning, log_error, log_directive, log_info
-from .structures import Macro
+from .structures import Macro, Target
 from .errors import YapTeXError, BuildError, BuildFileNotFoundError, MalformedError
 from .directives import *
 from .renderers import Renderer, RendererConfig
@@ -24,7 +25,6 @@ from .renderers import Renderer, RendererConfig
 # cfg order: file, cmd
 
 PER_LINE_VERBOSITY = False
-OUTPUT_FILENAME = "index.txt"
 
 _variable_pattern = rf'{REGEX_VARIABLE_CHAR}(({REGEX_IDENTIFIER})|{{({REGEX_IDENTIFIER})(?:{VARIABLE_FORMAT_SEPARATOR}([a-z]+))?}})'
 _macro_pattern = rf'{REGEX_MACRO_CHAR}({REGEX_IDENTIFIER})(\(\s*.+\s*({MACRO_ARG_SEPARATOR}\s*.+\s*)*\))?'
@@ -39,7 +39,7 @@ class Metadata:
     #icon: str = None
     author: dict[str, str] = None # /s
     date: datetime = None # created, updated
-    output: RendererConfig = None
+    targets: list[Target] = None
 
     tags: list[str] = None
     keywords: list[str] = None
@@ -99,18 +99,19 @@ class BuildEngine:
         self.fileset: set[str] = set()
         self.filestack: list[str] = []
         self.sectionstack: list[str] = []
+        
+        dtnow = datetime.now()
         self.macros: dict[str, Macro] = {
             "sizeof": Macro(params=[None], body=None, action=lambda args, engine: str(len(args[0]))),
             #"calc": Macro(params=[None], body=None, action=lambda args, engine: raise NotImplementedError),
+            "__FILE__": Macro(params=[], body=None, action=lambda args, engine: engine.current_file_alias or engine.current_file),
+            "__LINE__": Macro(params=[], body=None, action=lambda args, engine: str(engine.current_file_line_number)),
+            "__TIME__": Macro(params=[], body=None, action=lambda args, engine: str(dtnow.time())),
+            "__DATE__": Macro(params=[], body=None, action=lambda args, engine: str(dtnow.date())),
+            "__TIMESTAMP__": Macro(params=[], body=None, action=lambda args, engine: str(dtnow.timestamp())),
         }
-        dtnow = datetime.now()
-        self.variables: dict[str, str | Callable] = {
-            "__FILE__": lambda: self.current_file_alias or self.current_file,
-            "__LINE__": lambda: str(self.current_file_line_number),
-            "__TIME__": str(dtnow.time()),
-            "__DATE__": str(dtnow.date()),
-            "__TIMESTAMP__": str(dtnow.timestamp()),
-        }
+        
+        self.variables: dict[str, str] = {}
 
         self.output: TextIOWrapper = None
         self.input: TextIOWrapper = None
@@ -141,15 +142,20 @@ class BuildEngine:
 
         self.last_heading_level = 0
 
-    def configure(self, pedantic: bool = None):
+    def configure(self,
+                  pedantic: bool = None,
+                  warnings: set[str] = None):
         """sigh"""
         if pedantic is not None:
             self.pedantic = pedantic
+        if warnings is not None:
+            raise NotImplementedError("wip")
 
     # build a file
-    def build(self, source_file: str, output_dir: str,
-              defines: list[str] = None):
+    def build(self, source_file: str, output: TextIOWrapper, output_dir: str,
+              defines: list[str] = None) -> Metadata:
         """build file and do some outputing"""
+        output.reconfigure(encoding="utf-8")
 
         if defines:
             self.log_debug("using supplied defines: " + ", ".join([f"'{v}'" for v in defines]))
@@ -165,21 +171,18 @@ class BuildEngine:
         self.path_dir_source = os.path.dirname(source_file) if os.path.isfile(source_file) else os.getcwd()
         self.path_dir_output = output_dir
 
-        out_file = os.path.join(self.path_dir_output, OUTPUT_FILENAME)
-
-        with open(out_file, mode='w', encoding="utf8") as file:
-            try:
-                self.output = file
-                self.process_file(source_file)
-                self.output = None
-            except YapTeXError as ex:
-                self.log_file_error(f"{ex}")
-                raise
+        try:
+            self.output = output
+            self.process_file(source_file)
+            self.output = None
+        except YapTeXError as ex:
+            self.log_file_error(f"{ex}")
+            raise
 
         if len(self.filestack) > 0:
             self.log_warning("wtf?!")
 
-        return out_file
+        return self.metadata
 
     # handle all stuff on line
     def process_line(self, line) -> str:
@@ -314,7 +317,7 @@ class BuildEngine:
     def process_file(self, filepath):
         """processes stream of give file path"""
 
-        self.log_info(f"processing '{filepath}'")
+        self.log_debug(f"processing '{filepath}'")
 
         initial_sections_count = len(self.sectionstack)
 
@@ -399,9 +402,6 @@ class BuildEngine:
                 raise BuildError(f"variable '{variable_name}' is not defined")
 
             value = vrbls[variable_name]
-            if callable(value):
-                self.log_debug("prop variable '{variable_name}'")
-                value = value()
 
             if modifier:
                 self.assert_that(modifier in self.format_modifiers, f"unknown format modifier '{modifier}'")
@@ -480,12 +480,10 @@ class BuildEngine:
         self.metadata = Metadata()
         self.metadata.title = yaml_data.get("title")
         self.metadata.author = yaml_data.get("author")
-        if "output" in yaml_data:
-            assert len(yaml_data["output"]) == 1
-            key = list(yaml_data["output"].keys())[0]
-            assert key.endswith("_document")
-            rtype = renderer_types[key.removesuffix("_document")]
-            self.metadata.output = rtype.parse_config(yaml_data["output"][key])
+        
+        self.metadata.targets = Target.parse_multiple(yaml_data)
+        if self.metadata.targets:
+            self.log_debug("targets:\n" + pprint.pformat(self.metadata.targets))
 
     # TODO: retarded
     def push_variable_ignore(self, ignore: list[str]) -> int:

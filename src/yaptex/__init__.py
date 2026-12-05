@@ -11,7 +11,7 @@ assert os.path.isdir(PATH_DIR_RESOURCE), "resources dir missing"
 # la glue code
 from .renderers import *
 
-renderer_types = {}
+renderer_types: dict[str, Renderer] = {}
 
 def add_renderer_type(rend: type[Renderer]):
     """syncronizes identiefier in renderer_types dict"""

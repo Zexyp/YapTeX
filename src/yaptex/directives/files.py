@@ -101,5 +101,5 @@ class CopyDirective(Directive):
         if not os.path.isdir(dest_dir):
             os.makedirs(dest_dir)
 
-        engine.log_info(f"copying file '{src_file}' to '{dest_dir}'")
+        engine.log_debug(f"copying file '{src_file}' to '{dest_dir}'")
         shutil.copy2(src_file, dest_dir)

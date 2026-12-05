@@ -44,7 +44,7 @@ class PdfRenderer(Renderer):
     depends_on = HtmlRenderer
 
     # this needs preparation
-    def render(self, filepath: str, output_dir: str, rargs: dict[str, str] = {}):
+    def render(self, filepath: str, output_dir: str, config: RendererConfig):
         pdf_filepath = os.path.join(output_dir, "index.pdf")
         with open(pdf_filepath, mode="wb") as pdf_file, open(filepath, mode="r", encoding=HTML_ENCODING) as html_file:
             filedir = os.path.dirname(filepath)

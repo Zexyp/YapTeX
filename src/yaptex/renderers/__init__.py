@@ -24,7 +24,7 @@ class Renderer(ABC):
         pass
 
     @abstractmethod
-    def render(self, file: str, output_dir: str, rargs: dict[str, str]):
+    def render(self, file: str, output_dir: str, config: RendererConfig): # TODO: metadata should be passed in
         """render stuff"""
         pass
 
