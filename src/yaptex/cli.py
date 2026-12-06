@@ -8,11 +8,13 @@ import dataclasses
 from pprint import pprint
 
 from . import renderer_types
-from .engine import BuildEngine, Metadata
+from .engine import BuildEngine
+from .structures import Metadata
 from .log import log_info, log_print, log_error, log_debug, color_activate, color_deactivate
 from .renderers import Renderer, RendererConfig
 from . import fonts
 from . import PATH_DIR_RESOURCE
+from .utils import slugify
 
 MOTD = """
                                                              ™
@@ -39,8 +41,10 @@ def build_parser():
     
     parser.add_argument("--version", action="version", version=f"YapTeX {version(__package__)}")
     parser.add_argument("--color", choices=["auto", "off", "force"], default="auto", help="usage of color in log")
+
     parser.add_argument("input", help="input file (use - for stdin as input)")
     parser.add_argument("-o", "--output", required=True, help="output file (use - for stdout as output)")
+    
     parser.add_argument("--output-dir", default=None, help="output directory")
     parser.add_argument("-D", action="append", help="additional defines", dest="defines")
     parser.add_argument("-W", action="append", help="warnings", dest="warnings")
@@ -59,49 +63,47 @@ def build_parser():
 
     return parser
 
-def _render_target():
-    if rargs:
-        log_debug(f"rargs:\n{'\n'.join([f'  {k}={v}' for k, v in rargs.items()])}")
-
-    def render_dependencies(renderer: Renderer, file: str) -> str:
-        """recursion"""
-
-        if renderer.depends_on:
-            file = render_dependencies(renderer.depends_on(), file)
-        log_info(f"renderer '{renderer.identifier}'")
-        render_output = os.path.join(args.output, renderer.identifier)
-        os.makedirs(render_output, exist_ok=True)
-        arg_ident = f"{renderer.identifier}{RARG_IDENTIFIER_SEP}"
-        return renderer.render(file, render_output, {k.removeprefix(arg_ident): v for k, v in rargs.items() if k.startswith(arg_ident)})
-
-    outfile = render_dependencies(renderer, raw_file)
-    log_info(f"output: '{outfile}'")
-
-def _render(raw_file, args, metadata: Metadata):
-    """no comment"""
-
+def _render_target(please_render_file, rargsarg, metadata: Metadata, target):
     RARG_IDENTIFIER_SEP = ":"
 
-    renderer = renderer_types[args.target]()
+    targs = [t for t in metadata.targets if t.identifier == target]
+    assert len(targs) == 1
+    targ = targs[0]
+
+    renderer = renderer_types[targ.format]()
+
     rargs = {}
-    for a in args.rargs.strip().split(";"):
+    for a in rargsarg.strip().split(";"):
         a = a.strip()
         if a:
             pair = a.split("=")
             assert len(pair) == 2
             rargs[pair[0].strip()] = pair[1].strip()
 
-    # fuckery
-    if metadata and metadata.outputs:
-        for output in metadata.outputs:
-            for f in dataclasses.fields(output):
-                print("stupid code running!")
-                rargs[f"{renderer.identifier}{RARG_IDENTIFIER_SEP}{f.name}"] = getattr(output, f.name)
+    if rargs:
+        log_debug(f"rargs:\n{'\n'.join([f'  {k}={v}' for k, v in rargs.items()])}")
 
-    if metadata and metadata.outputs:
-        _render_target()
-    else:
-        raise NotImplementedError
+    target_output_dir = f".yaptex-cache/{slugify(target)}"
+
+    def render_dependencies(renderer: Renderer, file: str, config: RendererConfig, output_d: str = None) -> str:
+        """recursion"""
+
+        if renderer.depends_on:
+            dep_conf = renderer.depends_on.parse_config({})
+            file = render_dependencies(renderer.depends_on(), file, dep_conf)
+        
+        log_info(f"renderer '{renderer.identifier}'")
+        
+        render_output = output_d or os.path.join(target_output_dir, "intermediate", renderer.identifier)
+        os.makedirs(render_output, exist_ok=True)
+        
+        rarg_ident = f"{renderer.identifier}{RARG_IDENTIFIER_SEP}"
+        filtered_rargs = {k.removeprefix(rarg_ident): v for k, v in rargs.items() if k.startswith(rarg_ident)}
+        
+        return renderer.render(file, render_output, config, metadata)
+
+    outfile = render_dependencies(renderer, please_render_file, targ.renderer_config, output_d=target_output_dir)
+    log_info(f"output: '{outfile}'")
 
 def _build(args) -> Metadata:
     """no comment"""
@@ -164,18 +166,16 @@ def run():
 
     assert args.output != "-", "not yet"
 
-    """
-    if args.target != "raw":
+    if args.target:
         log_info("rendering...")
         try:
-            _render(raw_file, args, metadata)
+            _render_target(args.output, args.rargs, metadata, args.target)
         except:
             log_error("rendering failed")
 
             if not args.verbose:
                 sys.exit(1)
             raise
-    """
             
     log_info("done")
 

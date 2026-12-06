@@ -8,10 +8,7 @@ import io
 
 from ..log import log_error, log_debug, log_error, log_warning, log_info
 
-@dataclass
-class RendererConfig(ABC):
-    """rargs definition"""
-    pass
+from ..structures import Metadata, RendererConfig
 
 class Renderer(ABC):
     """base for renderers"""
@@ -24,7 +21,7 @@ class Renderer(ABC):
         pass
 
     @abstractmethod
-    def render(self, file: str, output_dir: str, config: RendererConfig): # TODO: metadata should be passed in
+    def render(self, file: str, output_dir: str, config: RendererConfig, metadata: Metadata): # TODO: metadata should be passed in
         """render stuff"""
         pass
 

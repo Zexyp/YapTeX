@@ -18,6 +18,7 @@ from markdown_it import MarkdownIt
 from . import Renderer, RendererConfig, _WritingParser
 from .. import utils
 from ..log import log_debug
+from ..structures import Metadata
 
 _ASSETS_DIR = "assets"
 
@@ -150,95 +151,6 @@ class _StyleExtractingParser(_WritingParser):
 
         super().handle_endtag(tag)
 
-class _YeetusDataExtractingMdImageParser(HTMLParser):
-    def __init__(self, out_file, extract_dir, relative_to):
-        super().__init__()
-        self.out = out_file
-        self.extract_dir: str = extract_dir
-        self.relative_to: str = relative_to
-        self.in_style = False
-        self.occupied_paths = set()
-        self.css = ""
-
-    def dump_image(self, url, nameby) -> str:
-        m = re.match(r"^data:(?P<mime>[^;]+);base64,(?P<data>.+)$", url)
-        assert m
-        mime = m.group("mime")
-        data = m.group("data")
-        
-        ext = mimetypes.guess_extension(mime) or ".bin"
-        raw = base64.b64decode(data)
-
-        basename = utils.slugify(nameby or str(uuid.uuid4()))
-        path = os.path.join(self.extract_dir, f"{basename}{ext}")
-        
-        os.makedirs(self.extract_dir, exist_ok=True)
-        i = 1
-        while os.path.relpath(path, self.relative_to) in self.occupied_paths:
-            path = os.path.join(self.extract_dir, f"{basename}{i}{ext}")
-            i += 1
-
-        self.log_debug(f"writing '{path}'")
-        with open(path, "wb") as f:
-            f.write(raw)
-        
-        rp = os.path.relpath(path, self.relative_to)
-        self.occupied_paths.add(rp)
-        return rp
-
-    def handle_starttag(self, tag, attrs):
-        if tag == "style":
-            self.in_style = True
-            return
-
-        if self.in_style:
-            assert False, "fuck"
-            return
-
-        if tag == "img":
-            dattrs = dict(attrs)
-            nameby = dattrs.get("alt") or dattrs.get("id")
-            attrs = [
-                (k, self.dump_image(v, nameby) if k == "src" and v.startswith("data:") else v)
-                for k, v in attrs
-            ]
-
-        attr_str = " ".join(f'{k}="{html.escape(v)}"' for k, v in attrs)
-        self.out.write(f"<{tag}{(' ' + attr_str) if attr_str else ''}>")
-
-    def handle_endtag(self, tag):
-        if tag == "style":
-            raise NotImplementedError("parse css")
-            self.in_style = False
-            return
-
-        if self.in_style:
-            return
-
-        self.out.write(f"</{tag}>")
-
-    def handle_data(self, data):
-        if self.in_style:
-            self.css + data
-            return
-        
-        def replacor(m):
-            url = m.group(1)
-            alt = m.group(2)
-
-            if not url.startswith("data:"):
-                return m.group(0)
-            
-            path = self.dump_image(url, alt)
-            return f"![{path}]({alt})"
-        
-        out_data = re.sub(r'!\[([^\]]*)\]\(([^\)]*)\)', replacor, data)
-
-        for line in out_data.splitlines(keepends=True):
-            if m := re.match(r'^(#+) ', line):
-                level = len(m.group(1))
-
-        self.out.write(out_data)
 
 class MdRenderer(Renderer):
     """renderer for md"""
@@ -302,7 +214,7 @@ class MdRenderer(Renderer):
             """
 
     # post processing options
-    def render(self, file: str, output_dir: str, config: RendererConfig):
+    def render(self, file: str, output_dir: str, config: RendererConfig, metadata: Metadata):
         # https://gist.github.com/vimtaai/99f8c89e7d3d02a362117284684baa0f
         # https://github.github.com/gfm/
         # https://docs.gitlab.com/user/markdown/

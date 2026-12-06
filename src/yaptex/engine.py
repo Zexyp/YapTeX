@@ -17,7 +17,7 @@ import yaml
 from . import utils, renderer_types
 from .utils import str_escape, REGEX_ESCAPE_CHAR, FRONTMATTER_SEPARATOR, REGEX_VARIABLE_CHAR, VARIABLE_FORMAT_SEPARATOR, VARIABLE_CHAR, REGEX_MACRO_CHAR, MACRO_CHAR, ESCAPE_CHAR, DIRECTIVE_CHAR, REGEX_IDENTIFIER, MACRO_ARG_SEPARATOR
 from .log import log_debug, log_warning, log_error, log_directive, log_info
-from .structures import Macro, Target
+from .structures import Macro, Target, Metadata
 from .errors import YapTeXError, BuildError, BuildFileNotFoundError, MalformedError
 from .directives import *
 from .renderers import Renderer, RendererConfig
@@ -28,26 +28,6 @@ PER_LINE_VERBOSITY = False
 
 _variable_pattern = rf'{REGEX_VARIABLE_CHAR}(({REGEX_IDENTIFIER})|{{({REGEX_IDENTIFIER})(?:{VARIABLE_FORMAT_SEPARATOR}([a-z]+))?}})'
 _macro_pattern = rf'{REGEX_MACRO_CHAR}({REGEX_IDENTIFIER})(\(\s*.+\s*({MACRO_ARG_SEPARATOR}\s*.+\s*)*\))?'
-
-@dataclass
-class Metadata:
-    title: str = None
-    subtitle: str = None
-    #status: str = None
-    description: str = None
-    template: str = None
-    #icon: str = None
-    author: dict[str, str] = None # /s
-    date: datetime = None # created, updated
-    targets: list[Target] = None
-
-    tags: list[str] = None
-    keywords: list[str] = None
-    categories: list[str] = None
-
-    params: dict[str, str] = None
-
-    stylelist: list[str] = None
 
 class BuildEngine:
     """main machinery"""
@@ -158,7 +138,8 @@ class BuildEngine:
               defines: list[str] = None,
               target: str = None) -> Metadata:
         """build file and do some outputing"""
-        output.reconfigure(encoding="utf-8")
+        if output == sys.stdout:
+            output.reconfigure(encoding="utf-8")
 
         if defines:
             self.log_debug("using supplied defines: " + ", ".join([f"'{v}'" for v in defines]))
@@ -221,6 +202,10 @@ class BuildEngine:
         if m := re.match(r'^(#+)\s(.*)', line):
             level = len(m.group(1))
             heading = m.group(2)
+
+            # should capture first header found
+            if self.metadata and self.metadata.title is None:
+                self.metadata.title = heading
 
             # level warn
             if level - self.last_heading_level > 1:
@@ -458,6 +443,8 @@ class BuildEngine:
                     else:
                         assert False, "useless macro"
 
+                assert body, f"macro '{macro_name}' is hella sus"
+
                 processed = ""
                 for body_line in body.splitlines(keepends=True):
                     processed += self.process_line(body_line)
@@ -493,7 +480,7 @@ class BuildEngine:
 
     def activate_target(self, identifier):
         targs = [t for t in self.metadata.targets if t.identifier == identifier]
-        assert len(targs) == 1, "unusable target"
+        assert len(targs) == 1, f"unusable target '{identifier}'"
         targ = targs[0]
 
         if targ.defines:

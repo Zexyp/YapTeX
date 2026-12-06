@@ -3,6 +3,8 @@
 import os
 import shutil
 import re
+from dataclasses import dataclass
+import html
 
 import pygments
 from pygments.lexers import get_lexer_by_name, get_lexer_for_filename
@@ -14,10 +16,17 @@ from . import Renderer, RendererConfig
 from .. import PATH_DIR_RESOURCE
 from .. import fonts
 from ..utils import is_file_of_dir
+from ..structures import Metadata
 
 HTML_ENCODING = "utf8"
 
 # TODO: blockquote [!TYPE]
+
+@dataclass
+class HtmlRendererConfig(RendererConfig):
+    code_style: str = None
+    font_family: str = None
+    font_family_mono: str = None
 
 class HtmlRenderer(Renderer):
     """renderer for html"""
@@ -26,10 +35,14 @@ class HtmlRenderer(Renderer):
 
     @staticmethod
     def parse_config(data) -> RendererConfig:
-        raise NotImplementedError
+        config = HtmlRendererConfig()
+        config.code_style = data.get("code_style")
+        config.font_family = data.get("font_family")
+        config.font_family_mono = data.get("font_family_mono")
+        return config
 
     # html does not need post processing
-    def render(self, file: str, output_dir: str, config: RendererConfig):
+    def render(self, file: str, output_dir: str, config: RendererConfig, metadata: Metadata):
         assert os.path.isfile(file)
 
         styleshim = None
@@ -53,7 +66,7 @@ class HtmlRenderer(Renderer):
             #["default", "bw", "sas", "staroffice", "xcode", "monokai", "lightbulb", "github-dark", "rrt"]
             # TODO: make this configurable
 
-            formatter_style = rargs.get("code_style", "default")
+            formatter_style = config.code_style or "default"
             formatter = HtmlFormatter(style=formatter_style)
             if not styleshim:
                 styleshim = formatter.get_style_defs(".highlight")
@@ -71,8 +84,8 @@ class HtmlRenderer(Renderer):
 
         html_file = os.path.join(output_dir, "index.html")
 
-        font_family = rargs.get("font_family", "Bitter")
-        font_family_mono = rargs.get("font_family_mono", "JetBrains Mono")
+        font_family = config.font_family or "Bitter"
+        font_family_mono = config.font_family_mono or "JetBrains Mono"
         # by default xhtml2pdf is useless because it can't even render some basic characters
         shutil.copytree(os.path.join(PATH_DIR_RESOURCE, "font", font_family), os.path.join(output_dir, "font", font_family), dirs_exist_ok=True)
         shutil.copytree(os.path.join(PATH_DIR_RESOURCE, "font", font_family_mono), os.path.join(output_dir, "font", font_family_mono), dirs_exist_ok=True)
@@ -82,7 +95,8 @@ class HtmlRenderer(Renderer):
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Document \\(o_o)/</title>
+    {f"<meta name=\"author\" content=\"{html.escape(metadata.author)}\">" if metadata.author else ""}
+    <title>{metadata.title or "Document \\(o_o)/"}</title>
     <link rel="stylesheet" href="font/{font_family}/style.css">
     <link rel="stylesheet" href="font/{font_family_mono}/style.css">
     <style>
@@ -146,6 +160,6 @@ class HtmlRenderer(Renderer):
             os.makedirs(os.path.dirname(dest), exist_ok=True)
             shutil.copy(ref_rel_path, dest)
 
-        with open(html_file, mode='w', encoding=HTML_ENCODING) as html:
-            html.write(content)
+        with open(html_file, mode='w', encoding=HTML_ENCODING) as html_stream:
+            html_stream.write(content)
         return html_file

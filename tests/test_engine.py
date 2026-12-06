@@ -2,6 +2,7 @@ import unittest
 import os
 import tempfile
 from difflib import unified_diff
+from io import StringIO
 
 from yaptex.engine import BuildEngine
 from yaptex.errors import YapTeXError, BuildError
@@ -30,22 +31,25 @@ class TestEngine(unittest.TestCase):
     def tearDown(self):
         self.temp_dir.cleanup()
 
-    def _build_test(self, src, ref):
+    def _build_test(self, src, ref, defines=None):
         fullsrc = os.path.join(RESOURCE_DIR, src)
         fullref = os.path.join(RESOURCE_DIR, ref)
         output = os.path.join(self.temp_dir.name, "index.txt")
 
-        self.engine.build(fullsrc, output_dir=self.temp_dir.name)
+        with open(output, "w") as fout:
+            self.engine.build(fullsrc, output=fout, output_dir=self.temp_dir.name, defines=defines)
 
         _cmp_files(fullref, output)
 
+    def _build_throwaway(self, src):
+        fullsrc = os.path.join(RESOURCE_DIR, src)
+        with StringIO() as f:
+            self.engine.build(fullsrc, output=f, output_dir=self.temp_dir.name)
+
     def test_file(self):
-        source = os.path.join(RESOURCE_DIR, "source/file.md")
-        output = os.path.join(self.temp_dir.name, "index.txt")
-
-        self.engine.build(source_file=source, output_dir=self.temp_dir.name)
-
-        _cmp_files(source, output)
+        self._build_test(
+            "source/file.md",
+            "source/file.md")
 
     def test_include(self):
         self._build_test(
@@ -63,31 +67,22 @@ class TestEngine(unittest.TestCase):
             "expected/ifs/none.md")
 
     def test_ifs_primary(self):
-        source = os.path.join(RESOURCE_DIR, "source/ifs.md")
-        ref = os.path.join(RESOURCE_DIR, "expected/ifs/primary.md")
-        output = os.path.join(self.temp_dir.name, "index.txt")
-
-        self.engine.build(source, output_dir=self.temp_dir.name, defines=["def_primary"])
-
-        _cmp_files(ref, output)
+        self._build_test(
+            "source/ifs.md",
+            "expected/ifs/primary.md",
+            defines=["def_primary"])
 
     def test_ifs_secondary(self):
-        source = os.path.join(RESOURCE_DIR, "source/ifs.md")
-        ref = os.path.join(RESOURCE_DIR, "expected/ifs/secondary.md")
-        output = os.path.join(self.temp_dir.name, "index.txt")
-
-        self.engine.build(source, output_dir=self.temp_dir.name, defines=["def_secondary"])
-
-        _cmp_files(ref, output)
+        self._build_test(
+            "source/ifs.md",
+            "expected/ifs/secondary.md",
+            defines=["def_secondary"])
 
     def test_ifs_both(self):
-        source = os.path.join(RESOURCE_DIR, "source/ifs.md")
-        ref = os.path.join(RESOURCE_DIR, "expected/ifs/both.md")
-        output = os.path.join(self.temp_dir.name, "index.txt")
-
-        self.engine.build(source, output_dir=self.temp_dir.name, defines=["def_primary", "def_secondary"])
-
-        _cmp_files(ref, output)
+        self._build_test(
+            "source/ifs.md",
+            "expected/ifs/both.md",
+            defines=["def_primary", "def_secondary"])
 
     def test_heading(self):
         self._build_test(
@@ -108,7 +103,7 @@ class TestEngine(unittest.TestCase):
         source = os.path.join(RESOURCE_DIR, "source/include/cyclic.md")
 
         try:
-            self.engine.build(source, output_dir=self.temp_dir.name)
+            self._build_throwaway(source)
         except BuildError as ex:
             # we need to check if it's an error for cyclic include
             assert "cyclic" in str(ex)
