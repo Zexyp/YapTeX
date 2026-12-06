@@ -117,7 +117,8 @@ def _build(args) -> Metadata:
     try:
         with open(args.output, "w") if args.output != "-" else sys.stdout as output:
             return builder.build(args.input, output=output, output_dir=output_dir,
-                          defines=args.defines if args.defines else None)
+                          defines=args.defines if args.defines else None,
+                          target=args.target)
     except NotImplementedError as e:
         log_error("lazy fuck detection tripped")
         log_error(f"{type(e).__name__}: {str(e)}")
@@ -144,9 +145,6 @@ def run():
     parser = build_parser()
 
     args = parser.parse_args()
-
-    if args.defines and any("=" not in d for d in args.defines):
-        raise NotImplementedError
 
     _colorize(args.color)
 

@@ -13,17 +13,25 @@ class Macro:
     params: list[str] = None
     body: str = None
     action: Callable[[list[str], 'BuildEngine'], str] = None
-    file: str = NotImplementedError
+    file: str = NotImplemented
+
+    @staticmethod
+    def from_str(text: str) -> tuple[str, 'Macro']:
+        parts = text.split("=", 1)
+        m = Macro()
+        if len(parts) > 1:
+            m.body = parts[1]
+        return (parts[0], m)
 
 @dataclass
 class Target:
     identifier: str = None
     format: str = None
-    defines: list[Macro] = None
+    defines: list[str] = None
     renderer_config: RendererConfig = None
 
     @staticmethod
-    def parse_multiple(root_data) -> list['Target'] | None:
+    def parse_multiple(root_data: dict) -> list['Target'] | None:
         keys = (
             "target", "targets", # site
             "output", # r markdown
@@ -63,10 +71,13 @@ class Target:
                 assert not targ.format
                 targ.format = target_data["format"]
 
-            targ.renderer_config = renderer_types[targ.format].parse_config(target_data)
+            if targ.format:
+                targ.renderer_config = renderer_types[targ.format].parse_config(target_data)
 
             if "defines" in target_data:
-                raise NotImplementedError
+                targ.defines = []
+                for d in target_data.get("defines"):
+                    targ.defines.append(d)
             
             result.append(targ)
         return result

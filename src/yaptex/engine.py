@@ -104,11 +104,11 @@ class BuildEngine:
         self.macros: dict[str, Macro] = {
             "sizeof": Macro(params=[None], body=None, action=lambda args, engine: str(len(args[0]))),
             #"calc": Macro(params=[None], body=None, action=lambda args, engine: raise NotImplementedError),
-            "__FILE__": Macro(params=[], body=None, action=lambda args, engine: engine.current_file_alias or engine.current_file),
-            "__LINE__": Macro(params=[], body=None, action=lambda args, engine: str(engine.current_file_line_number)),
-            "__TIME__": Macro(params=[], body=None, action=lambda args, engine: str(dtnow.time())),
-            "__DATE__": Macro(params=[], body=None, action=lambda args, engine: str(dtnow.date())),
-            "__TIMESTAMP__": Macro(params=[], body=None, action=lambda args, engine: str(dtnow.timestamp())),
+            "__FILE__": Macro(body=None, action=lambda args, engine: engine.current_file_alias or engine.current_file),
+            "__LINE__": Macro(body=None, action=lambda args, engine: str(engine.current_file_line_number)),
+            "__TIME__": Macro(body=None, action=lambda args, engine: str(dtnow.time())),
+            "__DATE__": Macro(body=None, action=lambda args, engine: str(dtnow.date())),
+            "__TIMESTAMP__": Macro(body=None, action=lambda args, engine: str(dtnow.timestamp())),
         }
         
         self.variables: dict[str, str] = {}
@@ -142,6 +142,8 @@ class BuildEngine:
 
         self.last_heading_level = 0
 
+        self.active_target = None
+
     def configure(self,
                   pedantic: bool = None,
                   warnings: set[str] = None):
@@ -153,16 +155,15 @@ class BuildEngine:
 
     # build a file
     def build(self, source_file: str, output: TextIOWrapper, output_dir: str,
-              defines: list[str] = None) -> Metadata:
+              defines: list[str] = None,
+              target: str = None) -> Metadata:
         """build file and do some outputing"""
         output.reconfigure(encoding="utf-8")
 
         if defines:
             self.log_debug("using supplied defines: " + ", ".join([f"'{v}'" for v in defines]))
-            for k in defines:
-                m = Macro()
-                m.body = None
-                m.params = None
+            for d in defines:
+                k, m = Macro.from_str(d)
                 self.macros[k] = m
 
         if not os.path.isdir(output_dir):
@@ -170,6 +171,8 @@ class BuildEngine:
 
         self.path_dir_source = os.path.dirname(source_file) if os.path.isfile(source_file) else os.getcwd()
         self.path_dir_output = output_dir
+
+        self.active_target = target
 
         try:
             self.output = output
@@ -484,6 +487,21 @@ class BuildEngine:
         self.metadata.targets = Target.parse_multiple(yaml_data)
         if self.metadata.targets:
             self.log_debug("targets:\n" + pprint.pformat(self.metadata.targets))
+
+        if self.active_target is not None:
+            self.activate_target(self.active_target)
+
+    def activate_target(self, identifier):
+        targs = [t for t in self.metadata.targets if t.identifier == identifier]
+        assert len(targs) == 1, "unusable target"
+        targ = targs[0]
+
+        if targ.defines:
+            for d in targ.defines:
+                k, m = Macro.from_str(d)
+                self.macros[k] = m
+
+        self.log_debug(f"active target: {self.active_target}")
 
     # TODO: retarded
     def push_variable_ignore(self, ignore: list[str]) -> int:
