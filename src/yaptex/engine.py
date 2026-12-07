@@ -122,7 +122,7 @@ class BuildEngine:
 
         self.last_heading_level = 0
 
-        self.active_target = None
+        self.target_chooser: Callable[[BuildEngine], None] = None
 
     def configure(self,
                   pedantic: bool = None,
@@ -136,7 +136,7 @@ class BuildEngine:
     # build a file
     def build(self, source_file: str, output: TextIOWrapper, output_dir: str,
               defines: list[str] = None,
-              target: str = None) -> Metadata:
+              target_chooser: Callable[['BuildEngine'], None] = None) -> Metadata:
         """build file and do some outputing"""
         if output == sys.stdout:
             output.reconfigure(encoding="utf-8")
@@ -153,7 +153,7 @@ class BuildEngine:
         self.path_dir_source = os.path.dirname(source_file) if os.path.isfile(source_file) else os.getcwd()
         self.path_dir_output = output_dir
 
-        self.active_target = target
+        self.target_chooser = target_chooser
 
         try:
             self.output = output
@@ -267,6 +267,7 @@ class BuildEngine:
         # page header
         reading_page_header = None # states: None = don't care; True = start was found, now reading; False = read ended
         page_header_string = ""
+        fire_target_chooser = True
 
         last_line = None
         for line in self.consume():
@@ -285,11 +286,16 @@ class BuildEngine:
             if reading_page_header == True:
                 if line.startswith(FRONTMATTER_SEPARATOR):
                     reading_page_header = False
-                    self.log_debug("parsing page header")
+                    self.log_debug("page header ended")
+                    
                     self.handle_frontmatter(page_header_string)
                     continue # skip this line
                 page_header_string += line # eat
                 continue
+
+            if fire_target_chooser and self.target_chooser:
+                fire_target_chooser = False
+                self.target_chooser(self)
 
             self.feed(line)
         
@@ -466,6 +472,8 @@ class BuildEngine:
         return result
 
     def handle_frontmatter(self, page_header: str):
+        self.log_debug("parsing frontmatter")
+
         yaml_data = yaml.safe_load(page_header)
         self.metadata = Metadata()
         self.metadata.title = yaml_data.get("title")
@@ -475,20 +483,13 @@ class BuildEngine:
         if self.metadata.targets:
             self.log_debug("targets:\n" + pprint.pformat(self.metadata.targets))
 
-        if self.active_target is not None:
-            self.activate_target(self.active_target)
-
-    def activate_target(self, identifier):
-        targs = [t for t in self.metadata.targets if t.identifier == identifier]
-        assert len(targs) == 1, f"unusable target '{identifier}'"
-        targ = targs[0]
-
-        if targ.defines:
-            for d in targ.defines:
+    def activate_target(self, target: Target):
+        if target.defines:
+            for d in target.defines:
                 k, m = Macro.from_str(d)
                 self.macros[k] = m
 
-        self.log_debug(f"active target: {self.active_target}")
+        self.log_debug(f"active target: {pprint.pformat(target)}")
 
     # TODO: retarded
     def push_variable_ignore(self, ignore: list[str]) -> int:

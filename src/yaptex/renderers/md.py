@@ -12,8 +12,13 @@ from html.parser import HTMLParser
 from pprint import pprint
 from dataclasses import dataclass
 from abc import ABC, abstractmethod
+import hashlib
 
 from markdown_it import MarkdownIt
+from mdit_py_plugins.dollarmath import dollarmath_plugin
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as matplt
 
 from . import Renderer, RendererConfig, _WritingParser
 from .. import utils
@@ -21,6 +26,19 @@ from ..log import log_debug
 from ..structures import Metadata
 
 _ASSETS_DIR = "assets"
+
+def render_latex(text: str, format="png", dpi: int = 300, fontsize=12):
+    fig = matplt.figure()
+    assert format in fig.canvas.get_supported_filetypes()
+
+    fig.text(0, 0, f"${text}$", fontsize=fontsize)
+
+    buffer = io.BytesIO()
+    fig.savefig(buffer, format=format, dpi=dpi, bbox_inches="tight",
+                pad_inches=0.03, transparent=True)
+    matplt.close(fig)
+
+    return buffer.getvalue()
 
 @dataclass
 class MdRendererConfig(RendererConfig):
@@ -218,7 +236,7 @@ class MdRenderer(Renderer):
         # https://gist.github.com/vimtaai/99f8c89e7d3d02a362117284684baa0f
         # https://github.github.com/gfm/
         # https://docs.gitlab.com/user/markdown/
-        flavor = rargs.get("flavor") or rargs.get("dialect") or "none"
+        flavor = config.flavor or "none"
         self.log_debug(f"flavor: {flavor}")
 
         dest = os.path.join(output_dir, "index.md")

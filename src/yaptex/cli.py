@@ -6,10 +6,11 @@ import os
 from importlib.metadata import version
 import dataclasses
 from pprint import pprint
+import shutil
 
 from . import renderer_types
 from .engine import BuildEngine
-from .structures import Metadata
+from .structures import Metadata, Target
 from .log import log_info, log_print, log_error, log_debug, color_activate, color_deactivate
 from .renderers import Renderer, RendererConfig
 from . import fonts
@@ -63,14 +64,12 @@ def build_parser():
 
     return parser
 
-def _render_target(please_render_file, rargsarg, metadata: Metadata, target):
+def _render_target(please_render_file, data_is_from, rargsarg, metadata: Metadata, target: Target):
+    assert target
+
     RARG_IDENTIFIER_SEP = ":"
 
-    targs = [t for t in metadata.targets if t.identifier == target]
-    assert len(targs) == 1
-    targ = targs[0]
-
-    renderer = renderer_types[targ.format]()
+    renderer = renderer_types[target.format]()
 
     rargs = {}
     for a in rargsarg.strip().split(";"):
@@ -83,7 +82,7 @@ def _render_target(please_render_file, rargsarg, metadata: Metadata, target):
     if rargs:
         log_debug(f"rargs:\n{'\n'.join([f'  {k}={v}' for k, v in rargs.items()])}")
 
-    target_output_dir = f".yaptex-cache/{slugify(target)}"
+    target_output_dir = f".yaptex-cache/{slugify(target.identifier)}"
 
     def render_dependencies(renderer: Renderer, file: str, config: RendererConfig, output_d: str = None) -> str:
         """recursion"""
@@ -100,12 +99,20 @@ def _render_target(please_render_file, rargsarg, metadata: Metadata, target):
         rarg_ident = f"{renderer.identifier}{RARG_IDENTIFIER_SEP}"
         filtered_rargs = {k.removeprefix(rarg_ident): v for k, v in rargs.items() if k.startswith(rarg_ident)}
         
-        return renderer.render(file, render_output, config, metadata)
+        return renderer.render(file, render_output, config or renderer.parse_config({}), metadata)
 
-    outfile = render_dependencies(renderer, please_render_file, targ.renderer_config, output_d=target_output_dir)
-    log_info(f"output: '{outfile}'")
+    outfile = render_dependencies(renderer, please_render_file, target.renderer_config, output_d=target_output_dir)
 
-def _build(args) -> Metadata:
+    realput = outfile
+    # copy out
+    if target.output:
+        assert not os.path.isabs(target.output)
+        realput = os.path.join(os.path.dirname(data_is_from), target.output)
+        shutil.copy(outfile, realput)
+    
+    log_info(f"output: '{realput}'")
+
+def _build(args) -> tuple[Metadata, Target]:
     """no comment"""
 
     output_dir = args.output_dir or os.path.dirname(os.path.abspath(args.output))
@@ -116,11 +123,34 @@ def _build(args) -> Metadata:
     if args.warnings and "pedantic" in args.warnings:
         builder.configure(pedantic=True)
 
+    target = None
+    def chooser(engine: BuildEngine):
+        nonlocal target
+
+        if not args.target:
+            log_debug("no target")
+            return
+        
+        if engine.metadata and engine.metadata.targets:
+            targs = [t for t in engine.metadata.targets if t.identifier == args.target]
+            assert len(targs) == 1, "target unavailable"
+            target = targs[0]
+            engine.activate_target(targs[0])
+            return
+
+        assert args.target in renderer_types, "target unavailable"
+        targ = Target()
+        targ.identifier = args.target
+        targ.format = args.target
+        target = targ
+        engine.activate_target(targ)
+
     try:
         with open(args.output, "w") if args.output != "-" else sys.stdout as output:
-            return builder.build(args.input, output=output, output_dir=output_dir,
+            metadata = builder.build(args.input, output=output, output_dir=output_dir,
                           defines=args.defines if args.defines else None,
-                          target=args.target)
+                          target_chooser=chooser)
+            return (metadata, target)
     except NotImplementedError as e:
         log_error("lazy fuck detection tripped")
         log_error(f"{type(e).__name__}: {str(e)}")
@@ -156,7 +186,7 @@ def run():
 
     log_info("building...")
     try:
-        metadata = _build(args)
+        metadata, target = _build(args)
     except:
         log_error("build failed")
 
@@ -169,7 +199,7 @@ def run():
     if args.target:
         log_info("rendering...")
         try:
-            _render_target(args.output, args.rargs, metadata, args.target)
+            _render_target(args.output, data_is_from=args.input, rargsarg=args.rargs, metadata=metadata, target=target)
         except:
             log_error("rendering failed")
 

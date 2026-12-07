@@ -32,6 +32,7 @@ class Target:
     format: str = None
     defines: list[str] = None
     renderer_config: 'RendererConfig' = None
+    output: str = None
 
     @staticmethod
     def parse_multiple(root_data: dict) -> list['Target'] | None:
@@ -88,6 +89,8 @@ class Target:
                 targ.defines = []
                 for d in target_data.get("defines"):
                     targ.defines.append(d)
+
+            targ.output = target_data.get("output")
             
             result.append(targ)
         return result
