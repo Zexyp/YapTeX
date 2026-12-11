@@ -27,6 +27,7 @@ class TestEngine(unittest.TestCase):
         self.engine = BuildEngine()
         self.temp_dir = tempfile.TemporaryDirectory()
         #print("temporary directory: %s" % self.temp_dir.name)
+        print()
 
     def tearDown(self):
         self.temp_dir.cleanup()
