@@ -4,9 +4,9 @@ import re
 import os
 import urllib.parse
 
-# FIXME: dynheader char
 ESCAPE_CHAR: str = '\\'
 DIRECTIVE_CHAR: str = '#'
+DYNHEADER_CHAR: str = '-'
 VARIABLE_CHAR: str = '%'
 VARIABLE_FORMAT_SEPARATOR: str = ':'
 QUOTE_CHAR: str = '\"'

@@ -12,13 +12,13 @@ from html.parser import HTMLParser
 from pprint import pprint
 from dataclasses import dataclass
 from abc import ABC, abstractmethod
-import hashlib
+import tempfile
 
 from markdown_it import MarkdownIt
 from mdit_py_plugins.dollarmath import dollarmath_plugin
 import matplotlib
 matplotlib.use("Agg")
-import matplotlib.pyplot as matplt
+import matplotlib.pyplot
 
 from . import Renderer, RendererConfig, _WritingParser
 from .. import utils
@@ -26,25 +26,45 @@ from ..log import log_debug
 from ..structures import Metadata
 
 _ASSETS_DIR = "assets"
+_FALVORS = [
+    "github",
+    "iga",
+    "none"
+]
 
-def render_latex(text: str, format="png", dpi: int = 300, fontsize=12):
-    fig = matplt.figure()
-    assert format in fig.canvas.get_supported_filetypes()
+# should really name my groups
+_MATH_RE = re.compile(
+    r"(```.*?```|~~~.*?~~~|`[^`\n]+`)"           # leave untouched
+    r"|(?<!\\)\$\$(.+?)(?<!\\)\$\$"              # block
+    r"|(?<!\\)\$([^$\n]+?)(?<!\\)\$",            # inline
+    re.DOTALL,
+)
+_MATH_ALT = "meth" # TODO consider actual formula
 
-    fig.text(0, 0, f"${text}$", fontsize=fontsize)
-
+def _latex_to_data_uri(latex: str, display: bool = False) -> str:
+    fig = matplotlib.pyplot.figure()
+    fig.text(0, 0, f"${latex.strip()}$", fontsize=16 if display else 12)
     buffer = io.BytesIO()
-    fig.savefig(buffer, format=format, dpi=dpi, bbox_inches="tight",
-                pad_inches=0.03, transparent=True)
-    matplt.close(fig)
+    # TODO: font: family, weight, size
+    fig.savefig(
+        buffer,
+        format="png",
+        dpi=200,
+        bbox_inches="tight",
+        pad_inches=0.05,
+        transparent=True,
+    )
+    matplotlib.pyplot.close(fig)
 
-    return buffer.getvalue()
+    encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
+    return f"data:image/png;base64,{encoded}"
 
 @dataclass
 class MdRendererConfig(RendererConfig):
     flavor: str = None
 
 class _MdImageParser(_WritingParser):
+    @abstractmethod
     def process_image(self, url: str, alt: str, id: str) -> str:
         return url
 
@@ -60,14 +80,14 @@ class _MdImageParser(_WritingParser):
 
     def handle_data(self, data):
         def replacor(m):
-            url = m.group(1)
-            alt = m.group(2)
+            alt = m.group(1)
+            url = m.group(2)
 
             if not url.startswith("data:"):
                 return m.group(0)
             
             path = self.process_image(url, alt, None)
-            return f"![{path}]({alt})"
+            return f"![{alt}]({path})"
         
         out_data = re.sub(r'!\[([^\]]*)\]\(([^\)]*)\)', replacor, data)
 
@@ -98,7 +118,7 @@ class _ExtractingMdImageParser(_MdImageParser):
 
         return url
 
-class _DataExtractingMdImageParser(_MdImageParser):
+class _DataUriExtractingMdImageParser(_MdImageParser):
     def __init__(self, destination_dir: str, relative_to_dir: str, output = None):
         super().__init__(output=output)
         self.destination_dir = destination_dir
@@ -181,11 +201,11 @@ class MdRenderer(Renderer):
         cfg.flavor = data.get("flavor") or data.get("dialect") or data.get("variant")
 
         # normalize
-        cfg.flavor = "github" if cfg.flavor == "markdown_github" else cfg.flavor
+        cfg.flavor = "github" if cfg.flavor in ("markdown_github", "gh", "gfm") else cfg.flavor
 
         if cfg.flavor:
             assert "+" not in cfg.flavor, "feature flags not currently supported"
-            assert cfg.flavor in ["gh", "github", "none"], "unsupported"
+            assert cfg.flavor in _FALVORS, "unsupported"
 
         return cfg
 
@@ -196,15 +216,16 @@ class MdRenderer(Renderer):
                                                 extract_dir=os.path.join(output_dir, _ASSETS_DIR),
                                                 relative_to=output_dir)
             """
+            output_assets_dir = os.path.join(output_dir, _ASSETS_DIR)
             parser_style = _StyleExtractingParser(output=fout)
-            parser_images_data = _DataExtractingMdImageParser(destination_dir=os.path.join(output_dir, _ASSETS_DIR), relative_to_dir=output_dir, output=parser_style)
+            parser_images_data = _DataUriExtractingMdImageParser(destination_dir=output_assets_dir, relative_to_dir=output_dir, output=parser_style)
 
             # stream in
             for line in fin:
                 parser_images_data.feed(line)
             
             parser_images_data.close()
-            parser_style.close
+            parser_style.close()
             r"""
             rules = re.findall(r"([^{}]+)\{([^{}]*)\}", parser.css)
 
@@ -230,6 +251,22 @@ class MdRenderer(Renderer):
 
             walk(tokens)
             """
+    
+    def _flavor_iga(self, file, dest):
+        def replace_math(match: re.Match) -> str:
+            if match.group(1) is not None: # let jibrish be jibrish
+                return match.group(1)
+            
+            if match.group(2) is not None: # block
+                uri = _latex_to_data_uri(match.group(2), display=True)
+                return f"\n\n![{_MATH_ALT}]({uri})\n\n"
+
+            # inline
+            uri = _latex_to_data_uri(match.group(3), display=False)
+            return f"![{_MATH_ALT}]({uri})"
+        
+        with open(file, mode="r") as fin, open(dest, mode="w") as fout:
+            fout.write(_MATH_RE.sub(replace_math, fin.read()))
 
     # post processing options
     def render(self, file: str, output_dir: str, config: RendererConfig, metadata: Metadata):
@@ -241,6 +278,7 @@ class MdRenderer(Renderer):
 
         dest = os.path.join(output_dir, "index.md")
         # FIXME
+        # status update: wtf
         src_dir = os.path.abspath(os.path.dirname(file))
         def ignore_func(dir, files):
             if src_dir != os.path.abspath(dir):
@@ -256,8 +294,13 @@ class MdRenderer(Renderer):
         match flavor:
             case "none":
                 shutil.copy(file, dest)
-            case "gh" | "github":
+            case "github":
                 self._flavor_gh(file, dest, output_dir)
+            case "iga":
+                with tempfile.NamedTemporaryFile(delete_on_close=False) as tmp:
+                    tmp.close()
+                    self._flavor_iga(file, tmp.name)
+                    self._flavor_gh(tmp.name, dest, output_dir)
             case _:
                 assert False, "unknown flavvor"
         return dest

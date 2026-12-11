@@ -10,6 +10,10 @@ from ..log import log_error, log_debug, log_error, log_warning, log_info
 
 from ..structures import Metadata, RendererConfig
 
+# TODO: realize math:
+# - mathml
+# - image: bitmap, vector
+
 class Renderer(ABC):
     """base for renderers"""
     depends_on = None
@@ -50,7 +54,7 @@ class _WritingParser(ABC, HTMLParser):
         if self.output is None:
             return
         match self.output:
-            case io.StringIO():
+            case io.TextIOBase():
                 self.output.write(text)
             case HTMLParser():
                 self.output.feed(text)
@@ -64,6 +68,11 @@ class _WritingParser(ABC, HTMLParser):
 
     def handle_data(self, data):
         self.write(data)
+
+    def close(self):
+        if self.output is not None:
+            self.output.close()
+        return super().close()
 
 try:
     from .md import MdRenderer

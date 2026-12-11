@@ -105,9 +105,9 @@ def _render_target(please_render_file, data_is_from, rargsarg, metadata: Metadat
 
     realput = outfile
     # copy out
-    if target.output:
-        assert not os.path.isabs(target.output)
-        realput = os.path.join(os.path.dirname(data_is_from), target.output)
+    if target.copy:
+        assert not os.path.isabs(target.copy)
+        realput = os.path.join(os.path.dirname(data_is_from), target.copy)
         shutil.copy(outfile, realput)
     
     log_info(f"output: '{realput}'")

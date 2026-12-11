@@ -11,6 +11,8 @@ from pygments.lexers import get_lexer_by_name, get_lexer_for_filename
 from pygments.formatters import HtmlFormatter
 from markdown_it import MarkdownIt
 from mdit_py_plugins.footnote import footnote_plugin
+from mdit_py_plugins.dollarmath import dollarmath_plugin
+import latex2mathml.converter
 
 from . import Renderer, RendererConfig
 from .. import PATH_DIR_RESOURCE
@@ -21,6 +23,12 @@ from ..structures import Metadata
 HTML_ENCODING = "utf8"
 
 # TODO: blockquote [!TYPE]
+
+def _to_mathml(latex: str, block: bool) -> str:
+    mathml = latex2mathml.converter.convert(latex)
+    if block:
+        mathml = mathml.replace('display="inline"', 'display="block"', 1) # slop
+    return mathml
 
 @dataclass
 class HtmlRendererConfig(RendererConfig):
@@ -40,6 +48,25 @@ class HtmlRenderer(Renderer):
         config.font_family = data.get("font_family")
         config.font_family_mono = data.get("font_family_mono")
         return config
+
+    # TODO: math classes
+
+    def render_math_inline(self, tokens, idx, options, env):
+        token = tokens[idx]
+        try:
+            return _to_mathml(token.content, block=False)
+        except Exception as e:
+            self.log_error(f"{type(e).__name__}: {str(e)}")
+            return f'<code class="math-error">{html.escape(token.content)}</code>'
+
+
+    def render_math_block(self, tokens, idx, options, env):
+        token = tokens[idx]
+        try:
+            return f'<div class="math-block">{_to_mathml(token.content, block=True)}</div>\n'
+        except Exception as e:
+            self.log_error(f"{type(e).__name__}: {str(e)}")
+            return f'<pre class="math-error"><code>{html.escape(token.content)}</code></pre>\n'
 
     # html does not need post processing
     def render(self, file: str, output_dir: str, config: RendererConfig, metadata: Metadata):
@@ -75,10 +102,15 @@ class HtmlRenderer(Renderer):
 
         md = MarkdownIt("commonmark", {"linkify": True})
 
-        md.use(footnote_plugin)
         md.enable(["linkify", "table"])
         md.options.highlight = highlight
-        
+
+        # plugins
+        md.use(footnote_plugin)
+        md.use(dollarmath_plugin)
+        md.add_render_rule("math_inline", self.render_math_inline)
+        md.add_render_rule("math_block", self.render_math_block)
+
         with open(file, mode='r', encoding="utf8") as source:
             content = md.render(source.read())
 

@@ -15,7 +15,7 @@ import pprint
 import yaml
 
 from . import utils, renderer_types
-from .utils import str_escape, REGEX_ESCAPE_CHAR, FRONTMATTER_SEPARATOR, REGEX_VARIABLE_CHAR, VARIABLE_FORMAT_SEPARATOR, VARIABLE_CHAR, REGEX_MACRO_CHAR, MACRO_CHAR, ESCAPE_CHAR, DIRECTIVE_CHAR, REGEX_IDENTIFIER, MACRO_ARG_SEPARATOR
+from .utils import str_escape, REGEX_ESCAPE_CHAR, FRONTMATTER_SEPARATOR, REGEX_VARIABLE_CHAR, VARIABLE_FORMAT_SEPARATOR, VARIABLE_CHAR, REGEX_MACRO_CHAR, MACRO_CHAR, ESCAPE_CHAR, DIRECTIVE_CHAR, REGEX_IDENTIFIER, MACRO_ARG_SEPARATOR, DYNHEADER_CHAR
 from .log import log_debug, log_warning, log_error, log_directive, log_info
 from .structures import Macro, Target, Metadata
 from .errors import YapTeXError, BuildError, BuildFileNotFoundError, MalformedError
@@ -190,12 +190,12 @@ class BuildEngine:
         line = self.handle_macros(line)
 
         # dynamic headering, dynheader
-        if re.match(r'^-(#+) ', line):
+        if re.match(rf'^{DYNHEADER_CHAR}(#+) ', line):
             self.log_debug("dynheader")
             line = len(self.sectionstack) * "#" + line.removeprefix("-")
         
         # dynheader escaping
-        if re.match(rf'^{REGEX_ESCAPE_CHAR}-(#+) ', line):
+        if re.match(rf'^{REGEX_ESCAPE_CHAR}{DYNHEADER_CHAR}(#+) ', line):
             line = line.removeprefix(ESCAPE_CHAR)
 
         # header correction
@@ -484,12 +484,12 @@ class BuildEngine:
             self.log_debug("targets:\n" + pprint.pformat(self.metadata.targets))
 
     def activate_target(self, target: Target):
+        self.log_debug(f"active target: {pprint.pformat(target)}")
         if target.defines:
+            self.log_debug("using target defines: " + ", ".join([f"'{v}'" for v in target.defines]))
             for d in target.defines:
                 k, m = Macro.from_str(d)
                 self.macros[k] = m
-
-        self.log_debug(f"active target: {pprint.pformat(target)}")
 
     # TODO: retarded
     def push_variable_ignore(self, ignore: list[str]) -> int:

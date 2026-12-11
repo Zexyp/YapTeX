@@ -19,7 +19,7 @@ from ..structures import Metadata
 # ! monkey patch !
 # TODO: add patch for macos
 if platform.system() == "Windows":
-    log_debug("monkey patching")
+    print("monkey patching")
     from xhtml2pdf.files import pisaFileObject
     pisaFileObject.getNamedFile = lambda self: self.uri
 
