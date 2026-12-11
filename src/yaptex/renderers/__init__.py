@@ -8,10 +8,11 @@ import io
 
 from ..log import log_error, log_debug, log_error, log_warning, log_info
 
-@dataclass
-class RendererConfig(ABC):
-    """rargs definition"""
-    pass
+from ..structures import Metadata, RendererConfig
+
+# TODO: realize math:
+# - mathml
+# - image: bitmap, vector
 
 class Renderer(ABC):
     """base for renderers"""
@@ -24,7 +25,7 @@ class Renderer(ABC):
         pass
 
     @abstractmethod
-    def render(self, file: str, output_dir: str, rargs: dict[str, str]):
+    def render(self, file: str, output_dir: str, config: RendererConfig, metadata: Metadata): # TODO: metadata should be passed in
         """render stuff"""
         pass
 
@@ -53,7 +54,7 @@ class _WritingParser(ABC, HTMLParser):
         if self.output is None:
             return
         match self.output:
-            case io.StringIO():
+            case io.TextIOBase():
                 self.output.write(text)
             case HTMLParser():
                 self.output.feed(text)
@@ -67,6 +68,11 @@ class _WritingParser(ABC, HTMLParser):
 
     def handle_data(self, data):
         self.write(data)
+
+    def close(self):
+        if self.output is not None:
+            self.output.close()
+        return super().close()
 
 try:
     from .md import MdRenderer

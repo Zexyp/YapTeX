@@ -12,13 +12,14 @@ from ..errors import RenderingError
 from ..log import log_debug
 from . import Renderer, RendererConfig, _WritingParser
 from .html import HtmlRenderer, HTML_ENCODING
+from ..structures import Metadata
 
 # TODO: converting parser, name is treated as id attribute
 
 # ! monkey patch !
 # TODO: add patch for macos
 if platform.system() == "Windows":
-    log_debug("monkey patching")
+    print("monkey patching")
     from xhtml2pdf.files import pisaFileObject
     pisaFileObject.getNamedFile = lambda self: self.uri
 
@@ -38,13 +39,13 @@ class PdfRenderer(Renderer):
 
     @staticmethod
     def parse_config(data) -> RendererConfig:
-        raise NotImplementedError
+        return RendererConfig()
 
     identifier = "pdf"
     depends_on = HtmlRenderer
 
     # this needs preparation
-    def render(self, filepath: str, output_dir: str, rargs: dict[str, str] = {}):
+    def render(self, filepath: str, output_dir: str, config: RendererConfig, metadata: Metadata):
         pdf_filepath = os.path.join(output_dir, "index.pdf")
         with open(pdf_filepath, mode="wb") as pdf_file, open(filepath, mode="r", encoding=HTML_ENCODING) as html_file:
             filedir = os.path.dirname(filepath)

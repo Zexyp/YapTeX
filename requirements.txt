@@ -7,3 +7,5 @@ lxml
 pyyaml
 mdit-py-plugins
 qrcode
+latex2mathml
+ziamath

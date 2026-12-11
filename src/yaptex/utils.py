@@ -4,9 +4,9 @@ import re
 import os
 import urllib.parse
 
-# FIXME: dynheader char
 ESCAPE_CHAR: str = '\\'
 DIRECTIVE_CHAR: str = '#'
+DYNHEADER_CHAR: str = '-'
 VARIABLE_CHAR: str = '%'
 VARIABLE_FORMAT_SEPARATOR: str = ':'
 QUOTE_CHAR: str = '\"'
@@ -76,5 +76,6 @@ def slugify(string: str) -> str:
     return urllib.parse.quote(slug, safe="")
 
 def is_file_of_dir(target, directory):
-    assert os.path.isabs(target) and os.path.isabs(directory)
+    target = os.path.abspath(target)
+    directory = os.path.abspath(directory)
     return target != directory and os.path.commonpath([target, directory]) == directory
