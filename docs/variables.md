@@ -32,16 +32,5 @@ There are multiple variable formatting options while pasting. You can access the
 \%{HELLO:esc}  -> %{HELLO:esc}
 ```
 
-#region "Special Variables"
-You can use some special predefined variables.
-- `_YEAR_`: current year
-- `_MONTH_`: current month of year
-- `_DAY_`: current day of month
-- `_HOUR_`: current hour of day (24 hour format)
-- `_MINUTE_`: current minute of hour
-- `_SECOND_`: current second of minute
-- `__FILE__`: current file
-- `__LINE__`: current line
-
 #endregion
 #endregion

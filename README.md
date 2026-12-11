@@ -1,3 +1,5 @@
+<!--
+-->
 
 # YapTeX
 **YapTeX** is a **Markdown** and <ins>plain text</ins> <sup>state of the shitpost</sup> preprocessor.\
@@ -115,14 +117,23 @@ Using this directive you can create macros.
 #define MACRO Hello World!
 ```
 
-To evaluate it use `?`.
+
+```md
+#define HELLO(\%NAME) Hello \%NAME!
+```
+
+---
+
+#### Using macros
+
+To evaluate a macro (expand it) use `?`.
 ```md
 ?MACRO
 ```
 
 You can also pass in arguments to make it even more dynamic!
 ```md
-#define GREET(NAME; LASTNAME) Hello %NAME %LASTNAME!
+#define GREET(NAME; LASTNAME) Hello \%NAME \%LASTNAME!
 
 ?GREET(Bingus; Dingus)
 ```
@@ -137,15 +148,32 @@ For multiline ones escape the new line.
 ?GIB_LIST
 ```
 
+Other directives can be consumed by macro.
+```md
+#set NUMBER 1
+#define NUMBER_ME(\%TEXT) \%TEXT \%NUMBER\
+#inc NUMBER
+
+?NUMBER_ME(Banana)
+```
+
 You can also remove defines.
 ```md
 #undef HELLO
 ```
 
----
+#### Special macros
+
+You can use some special predefined variables.
+- `__FILE__`: current file
+- `__LINE__`: current line
+- `__TIME__`: time of build
+- `__DATE__`: date of build
+- `__TIMESTAMP__`: timestamp of build
+- `sizeof(<Text>)`: gives number of characters that make up a given text
 
 
-### Variable Directives
+### Variables
 #### `#set <VARIABLE> {"<value>",<number>}`
 
 
@@ -184,89 +212,10 @@ Decrements a given variable by specified amount (default is 1).
 
 ---
 
-
-### Advanced Directives
-#### `#copy "<what>" "<where>"`
-
-
-Copies a given file into directory that is relative to output directory. Mostly used for asset management.
-```md
-#copy "images/memisek.jpg" "assets"
-```
-
----
-
-#### `#if <VARIABLE>`
-
-Includes content if variable is defined and isn't empty (or not zero). Also needs to be ended like other block directives.
-```md
-#if HELLO
-HELLO set
-#elif BYE
-BYE set
-#else
-I have no idea what's going on...
-#endif
-```
-
----
-
-
-#### `#ifdef <DEFINE>`
-
-
-Includes content if defined and not empty (or not zero).
-Needs end directive like other block directives.
-```md
-#ifdef HELLO
-HELLO set
-#elifdef BYE
-BYE set
-#else
-I have no idea what's going on...
-#endif
-```
-
-Also `#ifndef` and `#elifndef` can be used with inverted evaluation.
-Some boolean operator can be used.
-```md
-#ifdef HELLO && BYE
-What's going on
-#endif
-
-#ifndef HELLO || BYE
-Nothing is defined :(
-#endif
-```
-
----
-
-#### `#warning "<message>"`
-
-
-Prints a message while building.
-```md
-#warning "We are doing number of cool things..."
-```
-
----
-
-
-#### `#error "<message>"`
-
-
-Prints a message and stops the build.
-```md
-#error "Whoops..."
-```
-
----
-
-
-### Using Variables
+#### Using Variables
 Varibles can be placed anywhere using the `%` symbol as a prefix.
 ```md
-%HELLO
+\%HELLO
 ```
 
 There are multiple variable formatting options while pasting. You can access them by prefixing the prefix symbol.
@@ -296,17 +245,97 @@ There are multiple variable formatting options while pasting. You can access the
 %{HELLO:esc}  -> C:/Users/faFa/je \"cYp\"?.txt
 ```
 
-#### Special Variables
-You can use some special predefined variables.
-- `_YEAR_`: current year
-- `_MONTH_`: current month of year
-- `_DAY_`: current day of month
-- `_HOUR_`: current hour of day (24 hour format)
-- `_MINUTE_`: current minute of hour
-- `_SECOND_`: current second of minute
-- `__FILE__`: current file
-- `__LINE__`: current line
 
+## Advanced Directives
+### `#copy "<what>" "<where>"`
+
+
+Copies a given file into directory that is relative to output directory. Mostly used for asset management.
+```md
+#copy "images/memisek.jpg" "assets"
+```
+
+---
+
+### `#if <VARIABLE>`
+
+Includes content if variable is defined and isn't empty (or not zero). Also needs to be ended like other block directives.
+```md
+#if HELLO
+HELLO set
+#elif BYE
+BYE set
+#else
+I have no idea what's going on...
+#endif
+```
+
+---
+
+
+### `#ifdef <DEFINE>`
+
+
+Includes content if defined and not empty (or not zero).
+Needs end directive like other block directives.
+```md
+#ifdef HELLO
+HELLO set
+#elifdef BYE
+BYE set
+#else
+I have no idea what's going on...
+#endif
+```
+
+Also `#ifndef` and `#elifndef` can be used with inverted evaluation.
+Some boolean operator can be used.
+```md
+#ifdef HELLO && BYE
+What's going on
+#endif
+
+#ifndef HELLO || BYE
+Nothing is defined :(
+#endif
+```
+
+---
+
+### `#warning "<message>"`
+
+
+Prints a message while building.
+```md
+#warning "We are doing number of cool things..."
+```
+
+---
+
+
+### `#error "<message>"`
+
+
+Prints a message and stops the build.
+```md
+#error "Whoops..."
+```
+
+---
+
+
+## List of available rargs
+
+> ![IMPORTANT]
+> Rendering pipeline is currently being reworked...
+
+### html
+- `html:font_family`
+- `html:font_family_code`
+- `html:code_style`
+
+### md
+- `md:flavor` or `md:dialect` or `md:variant`
 
 ## Installation
 ***TODO:** installation*
@@ -314,6 +343,12 @@ You can use some special predefined variables.
 
 ### Dependencies
 #### xhtml2pdf
+##### Linux
+You may need to install some dependencies
+```sh
+sudo apt install pkg-config libcairo2-dev
+sudo apt install python3-dev
+```
 
 ### Extension
 You can build the [**Yapper**](yapper/README.md) extension VSIX file for **Visual Studio Code** using the default commands.

@@ -1,5 +1,4 @@
 #!/bin/bash
 set -e
 
-yaptex docs/main.md --target md --output readme-build --pedantic
-cp readme-build/md/index.md README.md
+yaptex docs/main.md --target md --output README.md --output-dir readme-build -Wpedantic --verbose

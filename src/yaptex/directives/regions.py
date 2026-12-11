@@ -18,7 +18,7 @@ class RegionDirective(Directive):
 
         engine.sectionstack.append(section_name)
 
-        engine.feed_raw("#" * len(engine.sectionstack) + f" {section_name}\n")
+        engine.feed("#" * len(engine.sectionstack) + f" {section_name}\n")
 
 class EndRegionDirective(Directive):
     """ende"""

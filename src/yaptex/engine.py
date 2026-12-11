@@ -176,10 +176,7 @@ class BuildEngine:
 
         self.log_line("processing line: " + repr(line))
 
-        # pedantic
-        if re.match(r'^#+ ', line):
-            self.pedantic_log_file("detected fixed header")
-        elif line.startswith(DIRECTIVE_CHAR):
+        if line.startswith(DIRECTIVE_CHAR) and not re.match(r'^#+ ', line):
             return self.handle_directive(line)
         
         # directive char escaping

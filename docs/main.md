@@ -1,4 +1,11 @@
-#include "utils.md"
+<!--
+#define DECLARE_DIRECTIVE(NAME) #region "%{NAME:esc}"
+#define DECLARE_END_DIRECTIVE #endregion\
+---\
+
+#define TODO(MSG) ***TODO:** %MSG*\
+#warning "TODO: %{MSG:esc}"
+-->
 
 #region "YapTeX"
 **YapTeX** is a **Markdown** and <ins>plain text</ins> <sup>state of the shitpost</sup> preprocessor.\
@@ -32,10 +39,12 @@ Similarly, variables and macros can be escaped.
 
 #region "Macros"
 #include "directives/define.md"
+#include "macros.md"
 #endregion
 
-#region "Variable Directives"
+#region "Variables"
 #include "directives/varops.md"
+#include "variables.md"
 #endregion
 
 #region "Advanced Directives"
@@ -44,9 +53,7 @@ Similarly, variables and macros can be escaped.
 #include "directives/messages.md"
 #endregion
 
-#include "variables.md"
 #include "rargs.md"
-#endregion
 
 #include "installation.md"
 #include "develop.md"
