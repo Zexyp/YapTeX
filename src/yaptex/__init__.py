@@ -8,6 +8,12 @@ assert os.path.isdir(PATH_DIR_RESOURCE), "resources dir missing"
 # TODO: filter piping (step1|step2)
 # TODO: style directive process handling
 
+# debug thingy
+from .log import log_error
+if any("__ini__.py" in files for _, _, files in os.walk(os.path.dirname(__file__))):
+    log_error("holy crap, fake module found")
+    raise ImportError
+
 # la glue code
 from .renderers import *
 
