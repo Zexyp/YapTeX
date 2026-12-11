@@ -3,7 +3,7 @@ import unittest
 from yaptex.directives import PragmaDirective
 
 
-class TestEngine(unittest.TestCase):
+class TestDirectives(unittest.TestCase):
     def test_pragma_args(self):
         pd = PragmaDirective()
         texts = [

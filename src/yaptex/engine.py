@@ -84,7 +84,7 @@ class BuildEngine:
         self.macros: dict[str, Macro] = {
             "sizeof": Macro(params=[None], body=None, action=lambda args, engine: str(len(args[0]))),
             #"calc": Macro(params=[None], body=None, action=lambda args, engine: raise NotImplementedError),
-            "__FILE__": Macro(body=None, action=lambda args, engine: engine.current_file_alias or engine.current_file),
+            "__FILE__": Macro(body=None, action=lambda args, engine: (engine.current_file_alias or engine.current_file or "")),
             "__LINE__": Macro(body=None, action=lambda args, engine: str(engine.current_file_line_number)),
             "__TIME__": Macro(body=None, action=lambda args, engine: str(dtnow.time())),
             "__DATE__": Macro(body=None, action=lambda args, engine: str(dtnow.date())),
@@ -432,24 +432,24 @@ class BuildEngine:
             action = m.action
 
             try:
-                if macro_args:
-                    # clean and split args
-                    args = [x.strip() for x in macro_args.removeprefix("(").removesuffix(")").split(MACRO_ARG_SEPARATOR)]
+                assert bool(m.params) == bool(macro_args)
 
+                args = [x.strip() for x in macro_args.removeprefix("(").removesuffix(")").split(MACRO_ARG_SEPARATOR)] if macro_args else None
+
+                if args is not None and m.params is not None:
                     self.assert_that(len(args) == len(m.params), "invalid number of arguments given")
 
-                    # action fuckery
-                    if action:
-                        assert body is None, "unusable body"
-                        body = action(args, self)
-                    elif body is not None:
-                        to_pop = self.push_variable_ignore(list(self.variables.keys()))
-                        body = self.handle_variables(body, dict(zip(m.params, args)))
-                        self.pop_variable_ignore(to_pop)
-                    else:
-                        assert False, "useless macro"
+                # dynamic content fuckery
+                if action: # call to action
+                    assert body is None, "unusable body"
+                    body = action(args, self)
+                elif body is not None and m.params:
+                    # clean and split args
+                    to_pop = self.push_variable_ignore(list(self.variables.keys()))
+                    body = self.handle_variables(body, dict(zip(m.params, args)))
+                    self.pop_variable_ignore(to_pop)
 
-                assert body, f"macro '{macro_name}' is hella sus"
+                assert body is not None, f"macro '{macro_name}' is hella sus"
 
                 processed = ""
                 for body_line in body.splitlines(keepends=True):

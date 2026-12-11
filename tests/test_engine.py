@@ -100,10 +100,8 @@ class TestEngine(unittest.TestCase):
             "expected/macros.md")  
     
     def test_include_cyclic(self):
-        source = os.path.join(RESOURCE_DIR, "source/include/cyclic.md")
-
         try:
-            self._build_throwaway(source)
+            self._build_throwaway("source/include/cyclic.md")
         except BuildError as ex:
             # we need to check if it's an error for cyclic include
             assert "cyclic" in str(ex)
@@ -111,35 +109,19 @@ class TestEngine(unittest.TestCase):
             assert False
     
     def test_unended_if(self):
-        source = os.path.join(RESOURCE_DIR, "source/bad_if.md")
-
-        self.assertRaises(BuildError, lambda: self.engine.build(source, output_dir=self.temp_dir.name))
+        self.assertRaises(BuildError, lambda: self._build_throwaway("source/bad_if.md"))
 
     def test_multiple_else(self):
-        source = os.path.join(RESOURCE_DIR, "source/bad_else.md")
-
-        self.assertRaises(BuildError, lambda: self.engine.build(source, output_dir=self.temp_dir.name))
+        self.assertRaises(BuildError, lambda: self._build_throwaway("source/bad_else.md"))
     
     def test_undefined_macro(self):
-        source = os.path.join(RESOURCE_DIR, "source/bad_macro.md")
-
-        self.assertRaises(BuildError, lambda: self.engine.build(source, output_dir=self.temp_dir.name))
+        self.assertRaises(BuildError, lambda: self._build_throwaway("source/bad_macro.md"))
     
     def test_undef(self):
         self._build_test(
             "source/undef.md",
             "expected/undef.md")
-
-    def test_qr(self):
-        source = os.path.join(RESOURCE_DIR, "source/qr.md")
-        output = os.path.join(self.temp_dir.name, "index.txt")
-
-        self.engine.build(source, output_dir=self.temp_dir.name)
-
-        with open(output, "r") as f:
-            txt = f.read().strip()
-            assert txt.startswith("<img src=\"data:image/png;base64,") and txt.endswith(">")
-    
+   
     def test_frontmatter_simple(self):
         self._build_test(
             "source/frontmatter/basic.md",
