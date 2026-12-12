@@ -95,7 +95,7 @@ class Target:
                 case dict():
                     targ.copy = copy_value
                 case str():
-                    targ.copy = {f"index.{targ.format}", copy_value}
+                    targ.copy = {f"index.{targ.format}": copy_value}
             
             result.append(targ)
         return result

@@ -38,11 +38,15 @@ class ArgDirective(Directive, ABC):
         super().__init__()
 
         self.parser = self.build_parser()
+
+    def tokenize(self, line: str) -> list[str]:
+        return shlex.split(line)
     
     def handle(self, line: str, engine: 'BuildEngine'):
         line = line.split(" ", maxsplit=1)[-1]
         line = engine.handle_variables(line, engine.variables)
-        line_args = shlex.split(line)
+        line = engine.handle_macros(line)
+        line_args = self.tokenize(line)
         
         try:
             try:
@@ -83,9 +87,40 @@ except ImportError as e:
     QrDirective = None
 
 class PragmaDirective(ArgDirective):
-    """today is not the day"""
+    def __init__(self):
+        super().__init__()
+
+        self._nest_stack = []
 
     trigger_on = ["pragma"]
+
+    def tokenize(self, line):
+        parts = []
+        current = ""
+        d = 0
+
+        for ch in line:
+            if ch == '(':
+                if d == 0:
+                    # border
+                    parts.extend(current.split())
+                    current = ""
+                else:
+                    current += ch
+                d += 1
+            elif ch == ')' and d > 0:
+                d -= 1
+                if d == 0:
+                    # border
+                    parts.append(current.strip())
+                    current = ""
+                else:
+                    current += ch
+            else:
+                current += ch
+
+        parts.extend(current.split())
+        return [p for p in parts if p]
 
     def _parse_bracketed_args(self, items, actions: list[str], slots: list[str], kwonly: list[str] = []) -> tuple[list[str], dict[str, str]]:
         bare = []
@@ -114,18 +149,16 @@ class PragmaDirective(ArgDirective):
             out_opts.setdefault(opt, None)
         return out_actions, out_opts
 
-    def _func_hlevel(self, args: ArgDirective.BaseArgs):
+    def _func_hlevel_count(self, args: ArgDirective.BaseArgs):
         # TODO: hlevel arabic, roman, greek, alphabetical
         # TODO: custom format
-        pattern = rf'^count\s*\((.*)\)'
-        rest = " ".join(args.rest)
-        m = re.match(pattern, rest)
-        args.engine.assert_match(m)
+        rest = " ".join(args.rest).strip()
 
-        actions, opts = self._parse_bracketed_args([i.strip() for i in m.group(1).split(",")],
-                                                    ["push", "pop", "reset"],
-                                                    ["start", "end"],
-                                                    ["depth"])
+        actions, opts = self._parse_bracketed_args(
+            [i.strip() for i in rest.split(",")],
+            ["push", "pop", "reset"],
+            ["start", "end"],
+            ["depth"])
 
         assert len(actions) <= 1
         act = actions[0] if actions else None
@@ -158,7 +191,39 @@ class PragmaDirective(ArgDirective):
         
 
     def _func_nest(self, args: ArgDirective.BaseArgs):
-        args.engine.heading_offset += 1
+        rest = " ".join(args.rest).strip()
+
+        # bare
+        if not rest:
+            args.engine.heading_level_offset += 1
+            return
+
+        # push pop support
+        actions, opts = self._parse_bracketed_args(
+            [i.strip() for i in rest.split(",")],
+            ["push", "pop"],
+            ["offset"],
+        )
+
+        assert len(actions) <= 1, "stinky"
+        act = actions[0] if actions else None
+        
+        offset = int(opts["offset"]) if opts["offset"] is not None else None
+
+        if not act:
+            assert offset is not None, "invalid nest arguments"
+            args.engine.heading_level_offset += offset
+
+        if act == "push":
+            # save then apply
+            self._nest_stack.append(args.engine.heading_level_offset)
+            assert offset is not None, "invalid nest arguments"
+            args.engine.heading_level_offset += offset
+
+        if act == "pop":
+            assert offset is None, "pop does not take an offset, yet - undecided"
+            assert self._nest_stack, "nest stack underflow"
+            args.engine.heading_level_offset = self._nest_stack.pop()
 
     def _func_once(self, args: ArgDirective.BaseArgs):
         if args.engine.current_file in args.engine.fileset:
@@ -171,13 +236,16 @@ class PragmaDirective(ArgDirective):
     def build_parser(self) -> argparse.ArgumentParser:
         parser = argparse.ArgumentParser("pragma", add_help=False, usage=argparse.SUPPRESS)
         subparsers = parser.add_subparsers()
-        parsesr_hlevel = subparsers.add_parser("hlevel")
-        parsesr_hlevel.add_argument("rest", nargs=argparse.REMAINDER)
-        parsesr_hlevel.set_defaults(func=self._func_hlevel, parser=parsesr_hlevel)
-        parsesr_nest = subparsers.add_parser("nest")
-        parsesr_nest.set_defaults(func=self._func_nest, parser=parsesr_nest)
-        parsesr_nest = subparsers.add_parser("once")
-        parsesr_nest.set_defaults(func=self._func_once, parser=parsesr_nest)
+        parser_hlevel = subparsers.add_parser("hlevel")
+        subparsers_hlevel = parser_hlevel.add_subparsers()
+        parser_hlevel_count = subparsers_hlevel.add_parser("count")
+        parser_hlevel_count.add_argument("rest", nargs=argparse.REMAINDER)
+        parser_hlevel_count.set_defaults(func=self._func_hlevel_count, parser=parser_hlevel_count)
+        parser_nest = subparsers.add_parser("nest")
+        parser_nest.add_argument("rest", nargs=argparse.REMAINDER)
+        parser_nest.set_defaults(func=self._func_nest, parser=parser_nest)
+        parser_once = subparsers.add_parser("once")
+        parser_once.set_defaults(func=self._func_once, parser=parser_once)
         parser.set_defaults(parser=parser)
         return parser
 

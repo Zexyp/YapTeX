@@ -26,8 +26,9 @@ from .renderers import Renderer, RendererConfig
 
 PER_LINE_VERBOSITY = False
 
-_variable_pattern = rf'{REGEX_VARIABLE_CHAR}(({REGEX_IDENTIFIER})|{{({REGEX_IDENTIFIER})(?:{VARIABLE_FORMAT_SEPARATOR}([a-z]+))?}})'
-_macro_pattern = rf'{REGEX_MACRO_CHAR}({REGEX_IDENTIFIER})(\(\s*.+\s*({MACRO_ARG_SEPARATOR}\s*.+\s*)*\))?'
+_variable_pattern = rf'{REGEX_VARIABLE_CHAR}(?:({REGEX_IDENTIFIER})|{{({REGEX_IDENTIFIER})(?:{VARIABLE_FORMAT_SEPARATOR}([a-z]+))?}})'
+_macro_pattern = rf'(?<![\w/.-]){REGEX_MACRO_CHAR}({REGEX_IDENTIFIER})(\(\s*.+\s*({MACRO_ARG_SEPARATOR}\s*.+\s*)*\))?'
+#                   ^ experimental bs
 
 class BuildEngine:
     """main machinery"""
@@ -89,6 +90,7 @@ class BuildEngine:
             "__TIME__": Macro(body=None, action=lambda args, engine: str(dtnow.time())),
             "__DATE__": Macro(body=None, action=lambda args, engine: str(dtnow.date())),
             "__TIMESTAMP__": Macro(body=None, action=lambda args, engine: str(dtnow.timestamp())),
+            "__HLEVEL__": Macro(body=None, action=lambda args, engine: str(engine.last_heading_level)),
         }
         
         self.variables: dict[str, str] = {}
@@ -118,7 +120,7 @@ class BuildEngine:
 
         self.variable_ignore: list[str] = []
         self.heading_counters: list[int] = [None] * 6
-        self.heading_offset: int = 0
+        self.heading_level_offset: int = 0
 
         self.last_heading_level = 0
 
@@ -197,38 +199,46 @@ class BuildEngine:
 
         # header correction
         if m := re.match(r'^(#+)\s(.*)', line):
-            level = len(m.group(1))
-            heading = m.group(2)
+            line = self.handle_heading(line,
+                level=len(m.group(1)),
+                heading=m.group(2))
 
-            # should capture first header found
-            if self.metadata and self.metadata.title is None:
-                self.metadata.title = heading
+        return line
 
-            # level warn
-            if level - self.last_heading_level > 1:
-                self.pedantic_log_file("heading level skipped")
+    def handle_heading(self, line, level, heading):
+        # should capture first header found
+        if self.metadata and self.metadata.title is None:
+            self.metadata.title = heading
 
-            self.last_heading_level = level
+        # level warn
+        if level - self.last_heading_level > 1:
+            self.pedantic_log_file("heading level skipped")
 
-            # offset
-            if self.heading_offset:
-                line = "#" * (level + self.heading_offset) + f" {heading}\n"
-            
-            assert level <= 6, "too deep"
+        self.last_heading_level = level
 
-            # counters
-            # zero out subs
-            for i, e in list(enumerate(self.heading_counters))[level:]:
-                if e is not None:
-                    self.heading_counters[i] = 0
+        # offset
+        if self.heading_level_offset:
+            print("heading offset appy")
+            # recalc level + modify heading
+            level += self.heading_level_offset
+            print(level)
+            line = "#" * level + f" {heading}\n"
+        
+        assert level <= 6, "too deep"
 
-            if self.heading_counters[level-1] is not None:
-                self.heading_counters[level-1] += 1
-            
-            if self.heading_counters[level-1] is not None:
-                numbers = ".".join([str(n) for n in self.heading_counters[:level] if n is not None])
-                if numbers:
-                    line = "#" * level + f" {numbers}&nbsp;&nbsp;&nbsp;<strong>{heading}</strong>\n"
+        # counters
+        # zero out subs
+        for i, e in list(enumerate(self.heading_counters))[level:]:
+            if e is not None:
+                self.heading_counters[i] = 0
+
+        if self.heading_counters[level-1] is not None:
+            self.heading_counters[level-1] += 1
+        
+        if self.heading_counters[level-1] is not None:
+            numbers = ".".join([str(n) for n in self.heading_counters[:level] if n is not None])
+            if numbers:
+                line = "#" * level + f" {numbers}&nbsp;&nbsp;&nbsp;<strong>{heading}</strong>\n"
 
         return line
 
@@ -255,8 +265,10 @@ class BuildEngine:
     def process_stream(self, readable: TextIOWrapper):
         """works on stream"""
 
+        # save state
         prev_input = self.input
-        prev_heading_offset = self.heading_offset
+        prev_heading_level_offset = self.heading_level_offset
+
         self.input = readable
 
         first_line = True
@@ -301,7 +313,8 @@ class BuildEngine:
 
         self._stream_boundary_reset()
 
-        self.heading_offset = prev_heading_offset
+        # restore state
+        self.heading_level_offset = prev_heading_level_offset
         self.input = prev_input
 
     # opens a file and processes it
@@ -378,14 +391,14 @@ class BuildEngine:
             return body
 
         def place_variable(match):
-            variable_name = match.group(2) or match.group(3)
+            variable_name = match.group(1) or match.group(2)
 
             # ignore case
             if variable_name in self.variable_ignore:
                 self.log_debug("variable '{variable_name}' ignored")
                 return match.group()
             
-            modifier = match.group(4)
+            modifier = match.group(3)
 
             self.log_debug(f"handle variable '{variable_name}'{f" (format: {modifier})" if modifier else ""}")
 
@@ -469,6 +482,8 @@ class BuildEngine:
         return result
 
     def handle_frontmatter(self, page_header: str):
+        assert not self.metadata, "wtf dog"
+        
         self.log_debug("parsing frontmatter")
 
         yaml_data = yaml.safe_load(page_header)

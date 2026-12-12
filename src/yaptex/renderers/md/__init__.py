@@ -16,6 +16,7 @@ FLAVORS = [
     "none"
 ]
 
+# TODO: relatice link paths: final, refresh 
 
 @dataclass
 class MdRendererConfig(RendererConfig):
