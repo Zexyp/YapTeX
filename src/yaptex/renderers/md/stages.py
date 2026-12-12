@@ -14,10 +14,12 @@ from functools import lru_cache
 import ziamath
 
 from ... import utils
-from ...log import log_debug, log_error
+from ...log import log_debug, log_error, log_warning
 
 FLAVORS = ["github", "iga", "none"]
 MATH_ALT = "meth"  # TODO consider actual formula
+
+# TODO: save paths
 
 # Regexes are compiled once at import time.
 LINE_RE = re.compile(r"[^\n]*\n|[^\n]+")
@@ -28,6 +30,7 @@ MATH_RE = re.compile(
     r"|(?<!\\)\$([^$\n]+?)(?<!\\)\$",     # inline
     re.DOTALL,
 )
+# TODO: revisit these regexes
 MD_IMG_RE = re.compile(r"!\[([^\]]*)\]\(\s*([^)\s]+)(\s+[^)]*)?\)")
 HTML_IMG_RE = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
 HTML_ATTR_RE = re.compile(r"""\b(src|alt|id)\s*=\s*(["'])(.*?)\2""", re.IGNORECASE)
@@ -103,11 +106,11 @@ class MathStage(Stage):
             
             if m.group(2) is not None: # block
                 uri = self.render_formula(m.group(2), True)
-                return m.group(0) if uri is None else f"\n\n![{MATH_ALT}]({uri})\n\n"
+                return f"\n\n![{MATH_ALT}]({uri})\n\n"
 
             # inline
             uri = self.render_formula(m.group(3), False)
-            return m.group(0) if uri is None else f"![{MATH_ALT}]({uri})"
+            return f"![{MATH_ALT}]({uri})"
 
         result = MATH_RE.sub(repl, text)
         return result
@@ -184,7 +187,7 @@ class ImageStage(Stage):
 
     def md_repl(self, m: re.Match) -> str:
         alt, url, title = m.group(1), m.group(2), m.group(3) or ""
-        log_debug("replacing md image")
+        log_debug(f"replacing md image '{url}'")
         new = self.process_image(url, alt, None)
         return f"![{alt}]({new}{title})"
 
@@ -194,7 +197,7 @@ class ImageStage(Stage):
         src = attrs.get("src")
         if not src:
             return tag
-        log_debug("replacing html image")
+        log_debug(f"replacing html image '{src}'")
         new = self.process_image(src, attrs.get("alt"), attrs.get("id"))
         if new == src:
             return tag
@@ -218,7 +221,9 @@ class FileImageStage(ImageStage):
 
         # keep relative path strategy
         file_src = os.path.join(self.src_dir, url)
-        assert os.path.isfile(file_src)
+        if not os.path.isfile(file_src): # lazy soft fallback
+            log_warning(f"image '{file_src}' not found")
+            return url
         file_dst = os.path.join(self.dest_dir, url)
         assert utils.is_file_of_dir(file_dst, self.dest_dir)
 
