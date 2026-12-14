@@ -8,6 +8,8 @@
 -->
 
 #region "YapTeX"
+#include "badges.md"
+
 **YapTeX** is a **Markdown** and <ins>plain text</ins> <sup>state of the shitpost</sup> preprocessor.\
 It's the very *cool* and simply overcomplicated solution.
 

@@ -105,21 +105,22 @@ def _render_target(please_render_file, data_is_from, rargsarg, metadata: Metadat
     outfile = render_dependencies(renderer, please_render_file, target.renderer_config, output_d=target_output_dir)
 
     realput = outfile
-    # copy out
-    for copy_src, copy_dest in target.copy.items():
-        # format bs
-        assert copy_src.endswith("/") == copy_dest.endswith("/"), "directory x file mismatch"
+    if target.copy:
+        # copy out
+        for copy_src, copy_dest in target.copy.items():
+            # format bs
+            assert copy_src.endswith("/") == copy_dest.endswith("/"), "directory x file mismatch"
 
-        assert not os.path.isabs(copy_src)
-        realsrc = os.path.join(target_output_dir, copy_src)
-        realput = os.path.join(os.path.dirname(data_is_from), copy_dest)
+            assert not os.path.isabs(copy_src)
+            realsrc = os.path.join(target_output_dir, copy_src)
+            realput = os.path.join(os.path.dirname(data_is_from), copy_dest)
 
-        assert not os.path.isdir(realsrc) or copy_src.endswith("/"), "i enforce this"
+            assert not os.path.isdir(realsrc) or copy_src.endswith("/"), "i enforce this"
 
-        if os.path.isdir(realsrc):
-            shutil.copytree(realsrc, realput, dirs_exist_ok=True)
-        else:
-            shutil.copy(realsrc, realput)
+            if os.path.isdir(realsrc):
+                shutil.copytree(realsrc, realput, dirs_exist_ok=True)
+            else:
+                shutil.copy(realsrc, realput)
     
     log_info(f"output: '{realput}'")
 

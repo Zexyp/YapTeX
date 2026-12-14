@@ -2,6 +2,10 @@
 -->
 
 # YapTeX
+![](https://img.shields.io/badge/quality-ass-brightgreen.svg?style=flat-square)
+![](https://img.shields.io/badge/code%20style-freestyle-323232?style=flat-square)
+![](https://img.shields.io/github/actions/workflow/status/Zexyp/YapTeX/tests.yml?label=tests&style=flat-square)
+
 **YapTeX** is a **Markdown** and <ins>plain text</ins> <sup>state of the shitpost</sup> preprocessor.\
 It's the very *cool* and simply overcomplicated solution.
 
@@ -119,7 +123,7 @@ Using this directive you can create macros.
 
 
 ```md
-#define HELLO(\%NAME) Hello \%NAME!
+#define HELLO(%NAME) Hello %NAME!
 ```
 
 ---
@@ -133,7 +137,7 @@ To evaluate a macro (expand it) use `?`.
 
 You can also pass in arguments to make it even more dynamic!
 ```md
-#define GREET(NAME; LASTNAME) Hello \%NAME \%LASTNAME!
+#define GREET(NAME; LASTNAME) Hello %NAME %LASTNAME!
 
 ?GREET(Bingus; Dingus)
 ```
@@ -151,7 +155,7 @@ For multiline ones escape the new line.
 Other directives can be consumed by macro.
 ```md
 #set NUMBER 1
-#define NUMBER_ME(\%TEXT) \%TEXT \%NUMBER\
+#define NUMBER_ME(%TEXT) %TEXT %NUMBER\
 #inc NUMBER
 
 ?NUMBER_ME(Banana)
@@ -215,7 +219,7 @@ Decrements a given variable by specified amount (default is 1).
 #### Using Variables
 Varibles can be placed anywhere using the `%` symbol as a prefix.
 ```md
-\%HELLO
+%HELLO
 ```
 
 There are multiple variable formatting options while pasting. You can access them by prefixing the prefix symbol.
