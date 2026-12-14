@@ -4,7 +4,7 @@ import io
 import os
 
 from yaptex.renderers import MdRenderer
-from yaptex.renderers.md.stages import MathStage, StyleStripStage, stages_run
+from yaptex.renderers.md.stages import MathStage, StyleStripStage, ImageStage, Stage, stages_run
 
 from . import RESOURCE_DIR, YapTeXTestCase
 
@@ -39,3 +39,29 @@ class TestRenderers(YapTeXTestCase):
         text = "a\n<style>\nb\n</style>\nc\n"
         self.assertEqual(self._run_stages_throwaway([StyleStripStage()], text), "a\nc\n")
 
+    class ImageRecorderStage(ImageStage):
+        def __init__(self, mapping=None):
+            self.mapping = mapping or {}
+            self.calls = []
+
+        def process_image(self, url, alt, id):
+            self.calls.append((url, alt, id))
+            return self.mapping.get(url, url)
+
+    def test_md_stage_image_html(self):
+        stage = TestRenderers.ImageRecorderStage({"a.png": "new.png"})
+        out = stage.feed('<img src="a.png" alt="cat" id="x">\n')
+        self.assertEqual(out, '<img src="new.png" alt="cat" id="x">\n')
+        self.assertEqual(stage.calls, [("a.png", "cat", "x")])
+
+    def test_md_stage_image_md(self):
+        stage = TestRenderers.ImageRecorderStage()
+        out = stage.feed("![cat](a.png)\n")
+        self.assertEqual(out, "![cat](a.png)\n")
+        self.assertEqual(stage.calls, [("a.png", "cat", None)])
+
+    def test_md_stages_empty(self):
+        self.assertEqual(self._run_stages_throwaway([], "text"), "text")
+
+    def test_md_stages(self):
+        self.assertEqual(self._run_stages_throwaway([Stage()], "text"), "text")
