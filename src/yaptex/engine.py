@@ -452,9 +452,6 @@ class BuildEngine:
             body = m.body
             action = m.action
 
-            prev_file_alias = self.current_file_alias
-            prev_file_line_number = self.current_file_line_number
-
             assert bool(m.params) == bool(macro_args)
             
             args = [x.strip() for x in macro_args.removeprefix("(").removesuffix(")").split(MACRO_ARG_SEPARATOR)] if macro_args else None
@@ -462,37 +459,33 @@ class BuildEngine:
             if args is not None and m.params is not None:
                 self.assert_that(len(args) == len(m.params), "invalid number of arguments given")
 
+            line_offset = 0
             try:
-                try:
-                    self.current_file_alias = m.location[0]
-                    self.current_file_line_number = m.location[1] - 1
+                # dynamic content fuckery
+                if action: # call to action
+                    assert body is None, "unusable body"
+                    body = action(args, self)
+                elif body is not None and m.params:
+                    # clean and split args
+                    # FIXME: #ifs are broken this way
+                    to_pop = self.push_variable_ignore(list(self.variables.keys()))
+                    body = self.handle_variables(body, dict(zip(m.params, args)))
+                    self.pop_variable_ignore(to_pop)
 
-                    # dynamic content fuckery
-                    if action: # call to action
-                        assert body is None, "unusable body"
-                        body = action(args, self)
-                    elif body is not None and m.params:
-                        # clean and split args
-                        # FIXME: #ifs are broken this way
-                        to_pop = self.push_variable_ignore(list(self.variables.keys()))
-                        body = self.handle_variables(body, dict(zip(m.params, args)))
-                        self.pop_variable_ignore(to_pop)
+                assert body is not None, f"macro '{macro_name}' is hella sus"
 
-                    assert body is not None, f"macro '{macro_name}' is hella sus"
+                processed = ""
+                for body_line in body.splitlines(keepends=True):
+                    line_offset += 1
+                    processed += self.process_line(body_line)
 
-                    processed = ""
-                    for body_line in body.splitlines(keepends=True):
-                        self.current_file_line_number += 1
-                        processed += self.process_line(body_line)
-
-                    return processed
-                finally:
-                    self.current_file_alias = prev_file_alias
-                    self.current_file_line_number = prev_file_line_number
+                return processed
             except:
-                self.log_file_error(f"during '{macro_name}' macro expansion an error occurred")
+                self.log_file_error(f"during '{macro_name}' macro expansion an error occurred",
+                                    override_file=m.location[0] if m.location else None,
+                                    override_line=m.location[1] + line_offset - 1 if m.location else None)
                 raise
-
+        
         # TODO: kwargs?
         # FIXME: merge subs
         result = re.sub(rf'(?<!{REGEX_ESCAPE_CHAR})' + _macro_pattern, lambda m: place_macro(m.group(1), m.group(2)), line)
@@ -559,11 +552,11 @@ class BuildEngine:
 
     # logging methods
 
-    def _format_file_position(self):
-        return f"{self.current_file}{f":{self.current_file_line_number}" if self.current_file_line_number is not None else ""}"
+    def _format_file_position(self, file, line):
+        return f"{file}{f":{line}" if line is not None else ""}"
 
-    def _format_file_msg(self, msg):
-        return f"- {self._format_file_position()}: {msg}"
+    def _format_file_msg(self, msg, file, line):
+        return f"- {self._format_file_position(file, line)}: {msg}"
 
     def log_debug(self, msg: str):
         """engine log"""
@@ -590,13 +583,17 @@ class BuildEngine:
         """engine log"""
         log_warning(f"[eng] {msg}")
 
-    def log_file_error(self, msg: str):
+    def log_file_error(self, msg: str, override_file: str = None, override_line: int = None):
         """engine log"""
-        self.log_error(self._format_file_msg(msg))
+        file = override_file or self.current_file
+        line = override_line or self.current_file_line_number
+        self.log_error(self._format_file_msg(msg, file, line))
 
-    def log_file_warning(self, msg: str):
+    def log_file_warning(self, msg: str, override_file: str = None, override_line: int = None):
         """engine log"""
-        self.log_warning(self._format_file_msg(msg))
+        file = override_file or self.current_file
+        line = override_line or self.current_file_line_number
+        self.log_warning(self._format_file_msg(msg, file, line))
 
     def pedantic_log(self, msg: str):
         """engine log"""
@@ -605,4 +602,4 @@ class BuildEngine:
 
     def pedantic_log_file(self, msg: str):
         """engine log"""
-        self.pedantic_log(self._format_file_msg(msg))
+        self.pedantic_log(self._format_file_msg(msg, self.current_file, self.current_file_line_number))
