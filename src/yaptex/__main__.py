@@ -1,9 +1,5 @@
 """entry point, duh"""
 
-# TODO: header format
-# TODO: unify assertions
-# TODO: fix: unify usage of variables in regexes
-
 from .cli import run
 
 def main():

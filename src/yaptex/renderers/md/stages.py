@@ -19,7 +19,7 @@ from ...log import log_debug, log_error, log_warning
 FLAVORS = ["github", "iga", "none"]
 MATH_ALT = "meth"  # TODO consider actual formula
 
-# TODO: save paths
+# TODO: path safety
 
 # Regexes are compiled once at import time.
 LINE_RE = re.compile(r"[^\n]*\n|[^\n]+")
@@ -40,7 +40,8 @@ SCHEME_RE = re.compile(r"^[a-z][a-z0-9+.-]*:", re.IGNORECASE)
 
 @lru_cache(maxsize=None)
 def latex_to_data_uri(latex: str, display: bool = False) -> str:
-    svg = ziamath.Latex(latex.strip(), inline=not display).svg()
+    # iga font size is 16
+    svg = ziamath.Latex(latex.strip(), size=16, inline=not display).svg()
     encoded = base64.b64encode(svg.encode("utf-8")).decode("ascii")
     return f"data:image/svg+xml;base64,{encoded}"
 
@@ -58,23 +59,6 @@ def get_fence_marker(line: str) -> Optional[str]:
 def is_fence_close(line: str, marker: str) -> bool:
     s = line.strip()
     return len(s) >= len(marker) and set(s) == {marker[0]}
-
-
-def split_open(line: str):
-    """Splits a line at the first $$ that is not part of a complete span.
-    Returns (head, tail). tail is None when the line opens no display block.
-    
-    aka this is slop and we hope it works..."""
-    pos = 0
-    for m in MATH_RE.finditer(line):
-        idx = line.find("$$", pos, m.start())
-        if idx != -1:
-            return line[:idx], line[idx:]
-        pos = m.end()
-    idx = line.find("$$", pos)
-    if idx != -1:
-        return line[:idx], line[idx:]
-    return line, None
 
 
 class Stage(ABC):
@@ -101,14 +85,15 @@ class MathStage(Stage):
         def repl(m: re.Match) -> str:
             if m.group(1) is not None: # fake news
                 return m.group(1)
-
-            log_debug(f"replacing math in '{text.strip()}'")
             
             if m.group(2) is not None: # block
+                log_debug(f"replacing block math expression '{m.group(2)}'")
                 uri = self.render_formula(m.group(2), True)
+                # no centering of bullshit for now
                 return f"\n\n![{MATH_ALT}]({uri})\n\n"
 
             # inline
+            log_debug(f"replacing inline math expression '{m.group(2)}'")
             uri = self.render_formula(m.group(3), False)
             return f"![{MATH_ALT}]({uri})"
 
@@ -122,31 +107,34 @@ class MathStage(Stage):
                 self.fence = None
             return line
 
-        # we're in a block
+        # check block state
         if self.block is not None:
             idx = line.find("$$")
-            if idx == -1: # not yet
+            
+            if idx == -1: # still in a block
                 self.block.append(line)
                 return ""
             
-            # block closed, anything after closure is processed again
+            # block closed
             self.block.append(line[:idx + 2])
             text = "".join(self.block)
             self.block = None
-            return self.replace_math(text) + self.feed(line[idx + 2:])
+            return self.replace_math(text) + self.feed(line[idx + 2:]) # anything after closure is processed again
 
-        # we're not in block
+        # we're not in a block
         marker = get_fence_marker(line)
-        if marker is not None:
+        if marker is not None: # new fence found
             self.fence = marker
             return line
 
-        # check trailing
-        head, tail = split_open(line)
-        if tail is None:
-            return self.replace_math(line)
-        self.block = [tail]
-        return self.replace_math(head)
+        # odd number of $$ means a block opens here and continues on later lines
+        if line.count("$$") % 2 == 1:
+            idx = line.rfind("$$")
+            self.block = [line[idx:]]
+            return self.replace_math(line[:idx])
+
+        # just replace math
+        return self.replace_math(line)
 
     def flush(self) -> str:
         if self.block is None:
@@ -187,7 +175,7 @@ class ImageStage(Stage):
 
     def md_repl(self, m: re.Match) -> str:
         alt, url, title = m.group(1), m.group(2), m.group(3) or ""
-        log_debug(f"replacing md image '{url}'")
+        log_debug(f"processing image md '{url if not url.startswith("data:") else f"{url.split(",", 1)[0]},..."}'")
         new = self.process_image(url, alt, None)
         return f"![{alt}]({new}{title})"
 
@@ -197,7 +185,7 @@ class ImageStage(Stage):
         src = attrs.get("src")
         if not src:
             return tag
-        log_debug(f"replacing html image '{src}'")
+        log_debug(f"processing image html '{src}'")
         new = self.process_image(src, attrs.get("alt"), attrs.get("id"))
         if new == src:
             return tag

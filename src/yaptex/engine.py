@@ -24,9 +24,10 @@ from .renderers import Renderer, RendererConfig
 
 # cfg order: file, cmd
 
-PER_LINE_VERBOSITY = False
+PER_LINE_VERBOSITY = True
 
 _variable_pattern = rf'{REGEX_VARIABLE_CHAR}(?:({REGEX_IDENTIFIER})|{{({REGEX_IDENTIFIER})(?:{VARIABLE_FORMAT_SEPARATOR}([a-z]+))?}})'
+# TODO: ?{MACRO}
 _macro_pattern = rf'(?<![\w/.-]){REGEX_MACRO_CHAR}({REGEX_IDENTIFIER})(\(\s*.+\s*({MACRO_ARG_SEPARATOR}\s*.+\s*)*\))?'
 #                   ^ experimental bs
 
@@ -114,6 +115,7 @@ class BuildEngine:
             "u": str.upper,
             "t": str.title,
             # TODO: padr (>), padl(<), padc(^), -
+            # TODO: formatters are not equipped to handle parameters yet
         }
 
         self.metadata: Metadata = None
@@ -157,13 +159,9 @@ class BuildEngine:
 
         self.target_chooser = target_chooser
 
-        try:
-            self.output = output
-            self.process_file(source_file)
-            self.output = None
-        except YapTeXError as ex:
-            self.log_file_error(f"{ex}")
-            raise
+        self.output = output
+        self.process_file(source_file)
+        self.output = None
 
         if len(self.filestack) > 0:
             self.log_warning("wtf?!")
@@ -218,10 +216,8 @@ class BuildEngine:
 
         # offset
         if self.heading_level_offset:
-            print("heading offset appy")
             # recalc level + modify heading
             level += self.heading_level_offset
-            print(level)
             line = "#" * level + f" {heading}\n"
         
         assert level <= 6, "too deep"
@@ -268,9 +264,12 @@ class BuildEngine:
         # save state
         prev_input = self.input
         prev_heading_level_offset = self.heading_level_offset
+        prev_file_line_number = self.current_file_line_number
 
+        # modify state
         self.input = readable
-
+        self.current_file_line_number = 0
+        
         first_line = True
 
         # page header
@@ -279,43 +278,46 @@ class BuildEngine:
         fire_target_chooser = True
 
         last_line = None
-        for line in self.consume():
-            last_line = line
 
-            # first line header start handling
-            if first_line:
-                first_line = False
+        try:
+            for line in self.consume():
+                last_line = line
 
-                if line.startswith(FRONTMATTER_SEPARATOR):
-                    self.log_debug("page header started")
-                    reading_page_header = True
-                    continue # skip this line
+                # first line header start handling
+                if first_line:
+                    first_line = False
 
-            # header eating
-            if reading_page_header == True:
-                if line.startswith(FRONTMATTER_SEPARATOR):
-                    reading_page_header = False
-                    self.log_debug("page header ended")
-                    
-                    self.handle_frontmatter(page_header_string)
-                    continue # skip this line
-                page_header_string += line # eat
-                continue
+                    if line.startswith(FRONTMATTER_SEPARATOR):
+                        self.log_debug("page header started")
+                        reading_page_header = True
+                        continue # skip this line
 
-            if fire_target_chooser and self.target_chooser:
-                fire_target_chooser = False
-                self.target_chooser(self)
+                # header eating
+                if reading_page_header == True:
+                    if line.startswith(FRONTMATTER_SEPARATOR):
+                        reading_page_header = False
+                        self.log_debug("page header ended")
+                        
+                        self.handle_frontmatter(page_header_string)
+                        continue # skip this line
+                    page_header_string += line # eat
+                    continue
 
-            self.feed(line)
-        
-        if last_line is not None and not last_line.endswith("\n"):
-            self.pedantic_log_file("no new line at the end of file")
+                if fire_target_chooser and self.target_chooser:
+                    fire_target_chooser = False
+                    self.target_chooser(self)
 
-        self._stream_boundary_reset()
+                self.feed(line)
+            
+            if last_line is not None and not last_line.endswith("\n"):
+                self.pedantic_log_file("no new line at the end of file")
 
-        # restore state
-        self.heading_level_offset = prev_heading_level_offset
-        self.input = prev_input
+            self.log_debug("stream boundary hit")
+        finally:
+            # restore state
+            self.input = prev_input
+            self.heading_level_offset = prev_heading_level_offset
+            self.current_file_line_number = prev_file_line_number
 
     # opens a file and processes it
     def process_file(self, filepath):
@@ -333,40 +335,48 @@ class BuildEngine:
             stream = open(filepath, mode='r', encoding="utf8")
 
         with stream as file:
-            last_file = self.current_file
-            last_line = self.current_file_line_number
+            # save state
+            prev_file = self.current_file
+            prev_file_alias = self.current_file_alias
 
+            # modify state
             self.current_file = filepath
-            #self.current_file_line_number (is set in process stream)
             self.filestack.append(filepath)
 
-            self.process_stream(file)
+            try:
+                self.process_stream(file)
 
-            self.current_file = last_file
-            self.current_file_line_number = last_line
-            self.filestack.pop()
-            self.fileset.add(filepath)
+                self.log_debug("file boundary hit")
+            except:
+                self.log_file_error("during file processing an error occured")
+                raise
+            finally:
+                # restore state
+                self.current_file = prev_file
+                self.current_file_alias = prev_file_alias
+                self.filestack.pop()
+
+                self.fileset.add(filepath)
 
         if len(self.sectionstack) != initial_sections_count:
             self.log_warning(f"unended sections: {", ".join(f"'{s}'" for s in self.sectionstack)}")
 
     # reads a line from current file
-    def consume(self) -> Generator[str, None, None]:
-        """\"nom nom\", *consumes line cutely*"""
+    def consume(self, raise_on_boundary=False) -> Generator[str, None, None]:
+        """*nom nom*, consumes line from current input"""
         
-        self.current_file_line_number = 0
-        # TODO: multiline fetch
+        # TODO: multiline fetch - that would resolve multiline macros
         while line := self.input.readline():
             self.current_file_line_number += 1
-            self.log_line("reading: " + repr(line))
+            self.log_line(f"reading line {self.current_file_line_number} from {self.current_file}:\n{repr(line)}")
             yield line
 
-        self.current_file_line_number = None
+        self.log_debug("consume ended")
         return None
 
     # adds line to be processed
     def feed(self, line: str):
-        """*gulps cutely*, places a line to ouptut"""
+        """*gulps*, places a line to ouptut"""
         self.log_line("feeding: " + repr(line))
 
         assert line is not None
@@ -387,7 +397,7 @@ class BuildEngine:
         """put vars"""
         self.log_line("body for variables handling: " + repr(body))
         
-        if not vrbls or not body:
+        if not body:
             return body
 
         def place_variable(match):
@@ -400,10 +410,11 @@ class BuildEngine:
             
             modifier = match.group(3)
 
-            self.log_debug(f"handle variable '{variable_name}'{f" (format: {modifier})" if modifier else ""}")
+            self.log_debug(f"placing variable '{variable_name}'{f" (format: {modifier})" if modifier else ""}")
 
             if variable_name not in vrbls:
-                raise BuildError(f"variable '{variable_name}' is not defined")
+                self.log_file_error(f"variable '{variable_name}' is not defined")
+                raise BuildError
 
             value = vrbls[variable_name]
 
@@ -414,7 +425,7 @@ class BuildEngine:
             return value
 
         # for now all modifiers are lowercase
-        # fixme: merge subs
+        # FIXME: merge subs
         result = re.sub(rf'(?<!{REGEX_ESCAPE_CHAR})' + _variable_pattern, place_variable, body)
         
         # escaping variable
@@ -432,7 +443,7 @@ class BuildEngine:
 
         # fully handles a macro
         def place_macro(macro_name: str, macro_args: str):
-            self.log_debug(f"handle macro '{macro_name}{macro_args if macro_args else ''}'")
+            self.log_debug(f"placing macro '{macro_name}'{f" (args: '{macro_args}')" if macro_args else ""}")
 
             if not macro_name in self.macros:
                 raise BuildError(f"macro '{macro_name}' not defined")
@@ -441,38 +452,49 @@ class BuildEngine:
             body = m.body
             action = m.action
 
+            prev_file_alias = self.current_file_alias
+            prev_file_line_number = self.current_file_line_number
+
+            assert bool(m.params) == bool(macro_args)
+            
+            args = [x.strip() for x in macro_args.removeprefix("(").removesuffix(")").split(MACRO_ARG_SEPARATOR)] if macro_args else None
+
+            if args is not None and m.params is not None:
+                self.assert_that(len(args) == len(m.params), "invalid number of arguments given")
+
             try:
-                assert bool(m.params) == bool(macro_args)
+                try:
+                    self.current_file_alias = m.location[0]
+                    self.current_file_line_number = m.location[1] - 1
 
-                args = [x.strip() for x in macro_args.removeprefix("(").removesuffix(")").split(MACRO_ARG_SEPARATOR)] if macro_args else None
+                    # dynamic content fuckery
+                    if action: # call to action
+                        assert body is None, "unusable body"
+                        body = action(args, self)
+                    elif body is not None and m.params:
+                        # clean and split args
+                        # FIXME: #ifs are broken this way
+                        to_pop = self.push_variable_ignore(list(self.variables.keys()))
+                        body = self.handle_variables(body, dict(zip(m.params, args)))
+                        self.pop_variable_ignore(to_pop)
 
-                if args is not None and m.params is not None:
-                    self.assert_that(len(args) == len(m.params), "invalid number of arguments given")
+                    assert body is not None, f"macro '{macro_name}' is hella sus"
 
-                # dynamic content fuckery
-                if action: # call to action
-                    assert body is None, "unusable body"
-                    body = action(args, self)
-                elif body is not None and m.params:
-                    # clean and split args
-                    to_pop = self.push_variable_ignore(list(self.variables.keys()))
-                    body = self.handle_variables(body, dict(zip(m.params, args)))
-                    self.pop_variable_ignore(to_pop)
+                    processed = ""
+                    for body_line in body.splitlines(keepends=True):
+                        self.current_file_line_number += 1
+                        processed += self.process_line(body_line)
 
-                assert body is not None, f"macro '{macro_name}' is hella sus"
-
-                processed = ""
-                for body_line in body.splitlines(keepends=True):
-                    processed += self.process_line(body_line)
-
-                return processed
-                
+                    return processed
+                finally:
+                    self.current_file_alias = prev_file_alias
+                    self.current_file_line_number = prev_file_line_number
             except:
                 self.log_file_error(f"during '{macro_name}' macro expansion an error occurred")
                 raise
 
-        # TODO: kwargs
-        # fixme: merge subs
+        # TODO: kwargs?
+        # FIXME: merge subs
         result = re.sub(rf'(?<!{REGEX_ESCAPE_CHAR})' + _macro_pattern, lambda m: place_macro(m.group(1), m.group(2)), line)
         # file context not possible due to relative paths
         
@@ -503,7 +525,7 @@ class BuildEngine:
                 k, m = Macro.from_str(d)
                 self.macros[k] = m
 
-    # TODO: retarded
+    # TODO: retarded (+ when #unset becomes a thing we're fucked)
     def push_variable_ignore(self, ignore: list[str]) -> int:
         self.variable_ignore.extend(ignore)
         return len(ignore)
@@ -538,7 +560,7 @@ class BuildEngine:
     # logging methods
 
     def _format_file_position(self):
-        return f"{self.current_file}:{self.current_file_line_number}"
+        return f"{self.current_file}{f":{self.current_file_line_number}" if self.current_file_line_number is not None else ""}"
 
     def _format_file_msg(self, msg):
         return f"- {self._format_file_position()}: {msg}"
@@ -584,6 +606,3 @@ class BuildEngine:
     def pedantic_log_file(self, msg: str):
         """engine log"""
         self.pedantic_log(self._format_file_msg(msg))
-
-    def _stream_boundary_reset(self):
-        pass
