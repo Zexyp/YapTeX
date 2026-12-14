@@ -2,8 +2,9 @@ import unittest
 
 from yaptex.directives import PragmaDirective
 
+from . import YapTeXTestCase
 
-class TestDirectives(unittest.TestCase):
+class TestDirectives(YapTeXTestCase):
     def test_pragma_args(self):
         pd = PragmaDirective()
         texts = [

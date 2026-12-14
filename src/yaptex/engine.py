@@ -120,7 +120,6 @@ class BuildEngine:
 
         self.metadata: Metadata = None
 
-        self.variable_ignore: list[str] = []
         self.heading_counters: list[int] = [None] * 6
         self.heading_level_offset: int = 0
 
@@ -159,9 +158,13 @@ class BuildEngine:
 
         self.target_chooser = target_chooser
 
-        self.output = output
-        self.process_file(source_file)
-        self.output = None
+        try:
+            self.output = output
+            self.process_file(source_file)
+            self.output = None
+        except YapTeXError as ex:
+            self.log_error(f"build error: {ex}")
+            raise
 
         if len(self.filestack) > 0:
             self.log_warning("wtf?!")
@@ -393,7 +396,7 @@ class BuildEngine:
         self.output.write(line)
 
     # replaces variables with their values
-    def handle_variables(self, body: str, vrbls: dict[str, str]) -> str:
+    def handle_variables(self, body: str, vrbls: dict[str, str], soft=False) -> str:
         """put vars"""
         self.log_line("body for variables handling: " + repr(body))
         
@@ -404,17 +407,17 @@ class BuildEngine:
             variable_name = match.group(1) or match.group(2)
 
             # ignore case
-            if variable_name in self.variable_ignore:
-                self.log_debug("variable '{variable_name}' ignored")
-                return match.group()
-            
+            if variable_name not in vrbls:
+                if soft:
+                    self.log_debug("variable '{variable_name}' ignored")
+                    return match.group()
+                else:
+                    self.log_file_error(f"variable '{variable_name}' is not defined")
+                    raise BuildError("undefined variable")
+        
             modifier = match.group(3)
 
             self.log_debug(f"placing variable '{variable_name}'{f" (format: {modifier})" if modifier else ""}")
-
-            if variable_name not in vrbls:
-                self.log_file_error(f"variable '{variable_name}' is not defined")
-                raise BuildError
 
             value = vrbls[variable_name]
 
@@ -460,31 +463,44 @@ class BuildEngine:
                 self.assert_that(len(args) == len(m.params), "invalid number of arguments given")
 
             line_offset = 0
+
+            # save state
+            prev_output = self.output
+            prev_alias = self.current_file_alias
             try:
                 # dynamic content fuckery
                 if action: # call to action
                     assert body is None, "unusable body"
                     body = action(args, self)
-                elif body is not None and m.params:
-                    # clean and split args
-                    # FIXME: #ifs are broken this way
-                    to_pop = self.push_variable_ignore(list(self.variables.keys()))
-                    body = self.handle_variables(body, dict(zip(m.params, args)))
-                    self.pop_variable_ignore(to_pop)
+                    return body
 
                 assert body is not None, f"macro '{macro_name}' is hella sus"
 
-                processed = ""
-                for body_line in body.splitlines(keepends=True):
-                    line_offset += 1
-                    processed += self.process_line(body_line)
+                if m.params:
+                    body = self.handle_variables(body, dict(zip(m.params, args)), soft=True)
 
-                return processed
+                # fuck state
+                self.output = StringIO()
+
+                self.current_file_alias = f"macro:{macro_name}"
+                # TODO: think about file offset and file
+                self.process_stream(StringIO(body))
+
+                self.output.seek(0)
+                return self.output.read()
             except:
-                self.log_file_error(f"during '{macro_name}' macro expansion an error occurred",
+                self.current_file_alias = prev_alias
+                # point to macro usage
+                self.log_file_error(f"during '{macro_name}' macro expansion an error occurred")
+                # point to macro declaration
+                self.log_file_error(f"problematic '{macro_name}' macro definition",
                                     override_file=m.location[0] if m.location else None,
-                                    override_line=m.location[1] + line_offset - 1 if m.location else None)
+                                    override_line=m.location[1] + line_offset if m.location else None)
                 raise
+            finally:
+                # restore state
+                self.output = prev_output
+                self.current_file_alias = prev_alias
         
         # TODO: kwargs?
         # FIXME: merge subs
@@ -517,16 +533,6 @@ class BuildEngine:
             for d in target.defines:
                 k, m = Macro.from_str(d)
                 self.macros[k] = m
-
-    # TODO: retarded (+ when #unset becomes a thing we're fucked)
-    def push_variable_ignore(self, ignore: list[str]) -> int:
-        self.variable_ignore.extend(ignore)
-        return len(ignore)
-
-    def pop_variable_ignore(self, count: int) -> list[str]:
-        result = self.variable_ignore[-count:]
-        self.variable_ignore = self.variable_ignore[:-count]
-        return result
 
     # asserts
 
@@ -585,13 +591,13 @@ class BuildEngine:
 
     def log_file_error(self, msg: str, override_file: str = None, override_line: int = None):
         """engine log"""
-        file = override_file or self.current_file
+        file = override_file or self.current_file_alias or self.current_file
         line = override_line or self.current_file_line_number
         self.log_error(self._format_file_msg(msg, file, line))
 
     def log_file_warning(self, msg: str, override_file: str = None, override_line: int = None):
         """engine log"""
-        file = override_file or self.current_file
+        file = override_file or self.current_file_alias or self.current_file
         line = override_line or self.current_file_line_number
         self.log_warning(self._format_file_msg(msg, file, line))
 

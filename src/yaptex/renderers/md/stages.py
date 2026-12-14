@@ -1,5 +1,3 @@
-"""renderer for md"""
-
 import base64
 import mimetypes
 import os
@@ -25,9 +23,9 @@ MATH_ALT = "meth"  # TODO consider actual formula
 LINE_RE = re.compile(r"[^\n]*\n|[^\n]+")
 FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$") # commonmark fuckery in action
 MATH_RE = re.compile(
-    r"(`[^`\n]+`)"                        # fake news
-    r"|(?<!\\)\$\$(.+?)(?<!\\)\$\$"       # block
-    r"|(?<!\\)\$([^$\n]+?)(?<!\\)\$",     # inline
+    r"(`[^`\n]+`)"                  # fake news
+    r"|(?<!\\)\$\$(.+?)(?<!\\)\$\$" # block
+    r"|(?<!\\)\$(.+?)(?<!\\)\$",    # inline
     re.DOTALL,
 )
 # TODO: revisit these regexes
@@ -73,6 +71,7 @@ class MathStage(Stage):
     def __init__(self):
         self.fence: Optional[str] = None
         self.block: Optional[list[str]] = None
+        self.delim: Optional[str] = None
 
     def render_formula(self, latex: str, display: bool) -> Optional[str]:
         try:
@@ -87,18 +86,26 @@ class MathStage(Stage):
                 return m.group(1)
             
             if m.group(2) is not None: # block
-                log_debug(f"replacing block math expression '{m.group(2)}'")
+                log_debug(f"replacing math block '{m.group(2)}'")
                 uri = self.render_formula(m.group(2), True)
                 # no centering of bullshit for now
                 return f"\n\n![{MATH_ALT}]({uri})\n\n"
 
             # inline
-            log_debug(f"replacing inline math expression '{m.group(2)}'")
+            log_debug(f"replacing math inline '{m.group(3)}'")
             uri = self.render_formula(m.group(3), False)
             return f"![{MATH_ALT}]({uri})"
 
         result = MATH_RE.sub(repl, text)
         return result
+
+    def open_delim(self, line: str) -> Optional[str]:
+        if line.count("$$") % 2 == 1:
+            return "$$"
+        # avoids currency
+        if line.strip() == "$":
+            return "$"
+        return None
 
     def feed(self, line: str) -> str:
         # check fence state
@@ -109,17 +116,19 @@ class MathStage(Stage):
 
         # check block state
         if self.block is not None:
-            idx = line.find("$$")
+            d = self.delim
+            idx = line.find(d)
             
             if idx == -1: # still in a block
                 self.block.append(line)
                 return ""
             
             # block closed
-            self.block.append(line[:idx + 2])
+            self.block.append(line[:idx + len(d)])
             text = "".join(self.block)
             self.block = None
-            return self.replace_math(text) + self.feed(line[idx + 2:]) # anything after closure is processed again
+            self.delim = None
+            return self.replace_math(text) + self.feed(line[idx + len(d):]) # anything after closure is processed again
 
         # we're not in a block
         marker = get_fence_marker(line)
@@ -128,8 +137,10 @@ class MathStage(Stage):
             return line
 
         # odd number of $$ means a block opens here and continues on later lines
-        if line.count("$$") % 2 == 1:
-            idx = line.rfind("$$")
+        delim = self.open_delim(line)
+        if delim is not None:
+            idx = line.rfind(delim)
+            self.delim = delim
             self.block = [line[idx:]]
             return self.replace_math(line[:idx])
 
@@ -142,6 +153,7 @@ class MathStage(Stage):
         
         text = "".join(self.block) # unterminated block emitted
         self.block = None
+        self.delim = None
         return text
 
 
@@ -272,7 +284,7 @@ def stage_pipe(stages, idx, text):
         yield from stage_pipe(stages, idx + 1, stages[idx].feed(line))
 
 
-def stages_run(stages, fin, fout):
+def stages_run(stages: list[Stage], fin, fout):
     log_debug(f"running stages:\n{"\n".join(f" -> {type(s).__name__}" for s in stages)}")
     for line in fin:
         fout.writelines(stage_pipe(stages, 0, line))
