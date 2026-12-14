@@ -1,6 +1,11 @@
 """define and undefine"""
 
 import re
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ..engine import BuildEngine
+
 
 from . import Directive
 from ..structures import Macro
@@ -12,8 +17,8 @@ class DefineDirective(Directive):
     trigger_on = ["define"]
 
     # TODO: add elipsis (variable args)
-    def handle(self, line, engine):
-        pattern = rf'^define\s+({REGEX_IDENTIFIER})(\(\s*{REGEX_IDENTIFIER}\s*(?:{REGEX_MACRO_ARG_SEPARATOR}\s*{REGEX_IDENTIFIER}\s*)*\))?(?:\s+(.*?)({REGEX_MACRO_LINE_CONTINUE})?)?$'
+    def handle(self, line, engine: 'BuildEngine'):
+        pattern = rf'^define\s+({REGEX_IDENTIFIER})(\(\s*{REGEX_IDENTIFIER}\s*(?:{REGEX_MACRO_ARG_SEPARATOR}\s*{REGEX_IDENTIFIER}\s*)*\))?(?:\s*(.*?)({REGEX_MACRO_LINE_CONTINUE})?)?$'
         m = re.match(pattern, line)
         engine.assert_match(m)
 
@@ -29,7 +34,7 @@ class DefineDirective(Directive):
         mac = Macro()
         mac.params = None
         mac.body = body_line
-        mac.file = engine.current_file
+        mac.location = (engine.current_file, engine.current_file_line_number)
 
         if macro_params:
             mac.params = [x.strip() for x in macro_params.strip("()").split(MACRO_ARG_SEPARATOR)]

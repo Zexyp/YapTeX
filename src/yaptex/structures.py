@@ -16,7 +16,7 @@ class Macro:
     params: list[str] = None
     body: str = None
     action: Callable[[list[str], 'BuildEngine'], str] = None
-    file: str = NotImplemented
+    location: tuple[str, int] = None
 
     @staticmethod
     def from_str(text: str) -> tuple[str, 'Macro']:

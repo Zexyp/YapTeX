@@ -1,6 +1,10 @@
 """to be or not to be"""
 
 from abc import abstractmethod
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ..engine import BuildEngine
 
 from ..utils import DIRECTIVE_CHAR, remove_one_of_prefixes
 from .. import expressions

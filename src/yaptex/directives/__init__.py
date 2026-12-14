@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from ..engine import BuildEngine
 
-# TODO: decide if feed raw or with variables emplaced
+# TODO: feed raw or with variables emplaced
 
 class Directive(ABC):
     """mechanism to declare logic of directives"""
@@ -44,6 +44,7 @@ class ArgDirective(Directive, ABC):
     
     def handle(self, line: str, engine: 'BuildEngine'):
         line = line.split(" ", maxsplit=1)[-1]
+        # FIXME: very manual fix
         line = engine.handle_variables(line, engine.variables)
         line = engine.handle_macros(line)
         line_args = self.tokenize(line)
@@ -150,7 +151,7 @@ class PragmaDirective(ArgDirective):
         return out_actions, out_opts
 
     def _func_hlevel_count(self, args: ArgDirective.BaseArgs):
-        # TODO: hlevel arabic, roman, greek, alphabetical
+        # TODO: number style: arabic, roman, greek, alphabetical
         # TODO: custom format
         rest = " ".join(args.rest).strip()
 

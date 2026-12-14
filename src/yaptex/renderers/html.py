@@ -91,7 +91,6 @@ class HtmlRenderer(Renderer):
                     return None
             # https://www.w3.org/WAI/WCAG21/Understanding/contrast-minimum.html
             #["default", "bw", "sas", "staroffice", "xcode", "monokai", "lightbulb", "github-dark", "rrt"]
-            # TODO: make this configurable
 
             formatter_style = config.code_style or "default"
             formatter = HtmlFormatter(style=formatter_style)
