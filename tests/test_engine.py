@@ -7,7 +7,7 @@ from io import StringIO
 from yaptex.engine import BuildEngine
 from yaptex.errors import YapTeXError, BuildError
 
-from . import RESOURCE_DIR
+from . import RESOURCE_DIR, YapTeXTestCase
 
 def _cmp_files(expected, actual):
     # test the test
@@ -22,12 +22,12 @@ def _cmp_files(expected, actual):
     diff = list(unified_diff(expected_lines, actual_lines))
     assert diff == [], "Unexpected file contents:\n" + "".join(diff)
 
-class TestEngine(unittest.TestCase):
+class TestEngine(YapTeXTestCase):
     def setUp(self):
+        super().setUp()
         self.engine = BuildEngine()
         self.temp_dir = tempfile.TemporaryDirectory()
         #print("temporary directory: %s" % self.temp_dir.name)
-        print()
 
     def tearDown(self):
         self.temp_dir.cleanup()

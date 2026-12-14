@@ -1,3 +1,6 @@
+# TODO
+if colapso
+
 # Yapper
 Yapper is a Visual Studio Code that makes it easy to edit files for YapTeX.
 

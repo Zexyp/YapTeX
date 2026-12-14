@@ -20,3 +20,7 @@ def _run_wrapper(*args, **kwargs):
     return result
 
 unittest.TextTestRunner.run = _run_wrapper
+
+class YapTeXTestCase(unittest.TestCase):
+    def setUp(self):
+        print()
