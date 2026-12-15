@@ -11,7 +11,7 @@ import shutil
 from . import renderer_types
 from .engine import BuildEngine
 from .structures import Metadata, Target
-from .log import log_info, log_print, log_error, log_debug, color_activate, color_deactivate
+from .log import log_info, log_print, log_error, log_debug, color_activate, color_deactivate, log_warning
 from .renderers import Renderer, RendererConfig
 from . import fonts
 from . import PATH_DIR_RESOURCE
@@ -50,6 +50,7 @@ def build_parser():
     parser.add_argument("-D", action="append", help="additional defines", dest="defines")
     parser.add_argument("-W", action="append", help="warnings", dest="warnings")
     parser.add_argument("--verbose", action="store_true", help="yap on error")
+    parser.set_defaults(debug=True)
     group_rendering = parser.add_argument_group("rendering")
     group_rendering.add_argument("--target")
     group_rendering.add_argument("--rargs", default="", help="renderer args")
@@ -83,7 +84,7 @@ def _render_target(please_render_file, data_is_from, rargsarg, metadata: Metadat
         log_debug(f"rargs:\n{'\n'.join([f'  {k}={v}' for k, v in rargs.items()])}")
 
     target_output_dir = f".yaptex-cache/{slugify(target.identifier)}"
-    shutil.rmtree(target_output_dir)
+    shutil.rmtree(target_output_dir, ignore_errors=True)
 
     def render_dependencies(renderer: Renderer, source_file: str, config: RendererConfig, output_d: str = None) -> str:
         """recursion"""
@@ -116,6 +117,9 @@ def _render_target(please_render_file, data_is_from, rargsarg, metadata: Metadat
             realsrc = os.path.join(target_output_dir, copy_src)
             realput = os.path.join(os.path.dirname(data_is_from), copy_dest)
 
+            if not os.path.exists(realsrc):
+                continue
+
             assert not os.path.isdir(realsrc) or copy_src.endswith("/"), "i enforce this"
 
             if os.path.isdir(realsrc):
@@ -145,6 +149,9 @@ def _build(args) -> tuple[Metadata, Target]:
             return
         
         if engine.metadata and engine.metadata.targets:
+            if engine.metadata.version is not None and engine.metadata.version != version(__package__):
+                log_warning(f"document was made with a different version in mind (current: {version(__package__)}, document: {engine.metadata.version})")
+
             targs = [t for t in engine.metadata.targets if t.identifier == args.target]
             assert len(targs) == 1, "target unavailable"
             target = targs[0]
@@ -200,10 +207,10 @@ def run():
     log_info("building...")
     try:
         metadata, target = _build(args)
-    except:
-        log_error("build failed")
+    except Exception as e:
+        log_error(f"build failed ({type(e).__name__}: {str(e)})")
 
-        if not args.verbose:
+        if not args.debug:
             sys.exit(1)
         raise
 
@@ -216,7 +223,7 @@ def run():
         except:
             log_error("rendering failed")
 
-            if not args.verbose:
+            if not args.debug:
                 sys.exit(1)
             raise
             
@@ -232,8 +239,8 @@ def build_font_parser():
     parser_pull = subparsers.add_parser("pull")
     parser_pull.add_argument("family", help="font family name")
     parser_pull.set_defaults(func=lambda args: fonts.download(args.family))
-    parser_pull = subparsers.add_parser("list", aliases=["ls"])
-    parser_pull.set_defaults(func=lambda args: print("\n".join(fonts.installed())))
+    parser_list = subparsers.add_parser("list", aliases=["ls"])
+    parser_list.set_defaults(func=lambda args: print("\n".join(fonts.installed())))
 
     return parser
 

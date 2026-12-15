@@ -181,7 +181,7 @@ class ImageStage(Stage):
     def feed(self, line: str) -> str:
         if "![" in line:
             line = MD_IMG_RE.sub(self.md_repl, line)
-        if "<img" in line.lower():
+        if "<img" in line.lower(): # FIXME: not sure about that
             line = HTML_IMG_RE.sub(self.html_repl, line)
         return line
 

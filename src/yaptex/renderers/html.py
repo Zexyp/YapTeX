@@ -5,6 +5,7 @@ import shutil
 import re
 from dataclasses import dataclass
 import html
+import base64
 
 import pygments
 from pygments.lexers import get_lexer_by_name, get_lexer_for_filename
@@ -13,6 +14,7 @@ from markdown_it import MarkdownIt
 from mdit_py_plugins.footnote import footnote_plugin
 from mdit_py_plugins.dollarmath import dollarmath_plugin
 import latex2mathml.converter
+import mermaidx
 
 from . import Renderer, RendererConfig
 from .. import PATH_DIR_RESOURCE
@@ -48,25 +50,6 @@ class HtmlRenderer(Renderer):
         config.font_family = data.get("font_family")
         config.font_family_mono = data.get("font_family_mono")
         return config
-
-    # TODO: math classes
-
-    def render_math_inline(self, tokens, idx, options, env):
-        token = tokens[idx]
-        try:
-            return _to_mathml(token.content, block=False)
-        except Exception as e:
-            self.log_error(f"{type(e).__name__}: {str(e)}")
-            return f'<code class="math-error">{html.escape(token.content)}</code>'
-
-
-    def render_math_block(self, tokens, idx, options, env):
-        token = tokens[idx]
-        try:
-            return f'<div class="math-block">{_to_mathml(token.content, block=True)}</div>\n'
-        except Exception as e:
-            self.log_error(f"{type(e).__name__}: {str(e)}")
-            return f'<pre class="math-error"><code>{html.escape(token.content)}</code></pre>\n'
 
     # html does not need post processing
     def render(self, file: str, output_dir: str, config: RendererConfig, metadata: Metadata):
@@ -107,8 +90,42 @@ class HtmlRenderer(Renderer):
         # plugins
         md.use(footnote_plugin)
         md.use(dollarmath_plugin)
-        md.add_render_rule("math_inline", self.render_math_inline)
-        md.add_render_rule("math_block", self.render_math_block)
+
+        # TODO: math classes
+        
+        def render_math_inline(thiz, tokens, idx, options, env):
+            token = tokens[idx]
+            try:
+                return _to_mathml(token.content, block=False)
+            except Exception as e:
+                self.log_error(f"{type(e).__name__}: {str(e)}")
+                return f'<code class="math-error">{html.escape(token.content)}</code>'
+    
+    
+        def render_math_block(thiz, tokens, idx, options, env):
+            token = tokens[idx]
+            try:
+                return f'<div class="math-block">{_to_mathml(token.content, block=True)}</div>\n'
+            except Exception as e:
+                self.log_error(f"{type(e).__name__}: {str(e)}")
+                return f'<pre class="math-error"><code>{html.escape(token.content)}</code></pre>\n'
+
+        default_fence = md.renderer.rules["fence"]
+        def render_mermaid(thiz, tokens, idx, options, env):
+            token = tokens[idx]
+            if token.info.strip() == "mermaid":
+                svg_data = mermaidx.render(token.content).svg()
+                data = base64.b64encode(svg_data.encode("utf-8")).decode("ascii")
+                return f'<p><img src="data:image/svg+xml;base64,{data}" alt="Mermaid Diagram" /></p>\n'
+    
+            if default_fence:
+                return default_fence(tokens, idx, options, env)
+            assert False, "i don't want to render it..."
+            return f"<pre><code>{html.escape(token.content)}</code></pre>\n"
+
+        md.add_render_rule("math_inline", render_math_inline)
+        md.add_render_rule("math_block", render_math_block)
+        md.add_render_rule("fence", render_mermaid)
 
         with open(file, mode='r', encoding="utf8") as source:
             content = md.render(source.read())
@@ -126,8 +143,8 @@ class HtmlRenderer(Renderer):
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    {f"<meta name=\"author\" content=\"{html.escape(metadata.author)}\">" if metadata.author else ""}
-    <title>{metadata.title or "Document \\(o_o)/"}</title>
+    {f"<meta name=\"author\" content=\"{html.escape(metadata.author, quote=True)}\">" if metadata and metadata.author else ""}
+    <title>{metadata.title if metadata and metadata.title else "Document \\(o_o)/"}</title>
     <link rel="stylesheet" href="font/{font_family}/style.css">
     <link rel="stylesheet" href="font/{font_family_mono}/style.css">
     <style>

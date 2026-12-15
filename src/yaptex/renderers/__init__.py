@@ -46,8 +46,8 @@ class Renderer(ABC):
         log_warning(f"[{self.identifier}] {msg}")
 
 class _WritingParser(ABC, HTMLParser):
-    def __init__(self, output: io.TextIOWrapper | HTMLParser = None):
-        super().__init__()
+    def __init__(self, output: io.TextIOWrapper | HTMLParser = None, **kwargs):
+        super().__init__(**kwargs)
         self.output = output
         self.in_style = False # xhtml2pdf.w3c.cssParser is autistic
 
@@ -64,8 +64,8 @@ class _WritingParser(ABC, HTMLParser):
         if tag == "style":
             self.in_style = True
         
-        attr_str = " ".join(f'{k}="{html_escape(v)}"' for k, v in attrs)
-        self.write(f"<{tag}{(' ' + attr_str) if attr_str else ''}>")
+        attr_str = "".join(f" {k}=\"{html_escape(v, quote=True)}\"" for k, v in attrs)
+        self.write(f"<{tag}{attr_str}>")
 
     def handle_endtag(self, tag):
         if tag == "style":
@@ -73,11 +73,24 @@ class _WritingParser(ABC, HTMLParser):
         
         self.write(f"</{tag}>")
 
+    def handle_startendtag(self, tag, attrs):
+        if tag == "style":
+            log_debug("stop edgin me")
+        
+        attr_str = "".join(f" {k}=\"{html_escape(v, quote=True)}\"" for k, v in attrs)
+        self.write(f"<{tag}{attr_str}/>")
+
     def handle_data(self, data):
         result = data
         if not self.in_style:
             result = html_escape(result)
         self.write(result)
+
+    def handle_entityref(self, name):
+        self.write(f"&{name};")
+    
+    def handle_charref(self, name):
+        self.write(f"&#{name};")
 
     def close(self):
         if self.output is not None:

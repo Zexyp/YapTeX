@@ -102,12 +102,15 @@ class Target:
 
 @dataclass
 class Metadata:
+    version: str = None
     title: str = None
+    author: str = None
+    subject: str = None
+    keywords: str = None
     description: str = None
     template: str = None
     # numbering bs
     targets: list[Target] = None
-    author: str = None
     params: dict[str, str] = NotImplemented
     stylelist: list[str] = None
 
