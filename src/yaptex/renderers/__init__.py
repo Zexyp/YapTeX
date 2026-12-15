@@ -49,6 +49,7 @@ class _WritingParser(ABC, HTMLParser):
     def __init__(self, output: io.TextIOWrapper | HTMLParser = None):
         super().__init__()
         self.output = output
+        self.in_style = False # xhtml2pdf.w3c.cssParser is autistic
 
     def write(self, text: str):
         if self.output is None:
@@ -60,14 +61,23 @@ class _WritingParser(ABC, HTMLParser):
                 self.output.feed(text)
 
     def handle_starttag(self, tag, attrs):
+        if tag == "style":
+            self.in_style = True
+        
         attr_str = " ".join(f'{k}="{html_escape(v)}"' for k, v in attrs)
         self.write(f"<{tag}{(' ' + attr_str) if attr_str else ''}>")
 
     def handle_endtag(self, tag):
+        if tag == "style":
+            self.in_style = False
+        
         self.write(f"</{tag}>")
 
     def handle_data(self, data):
-        self.write(data)
+        result = data
+        if not self.in_style:
+            result = html_escape(result)
+        self.write(result)
 
     def close(self):
         if self.output is not None:
