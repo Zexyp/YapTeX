@@ -9,3 +9,4 @@ mdit-py-plugins
 qrcode
 latex2mathml
 ziamath
+mermaidx

@@ -31,6 +31,8 @@ _variable_pattern = rf'{REGEX_VARIABLE_CHAR}(?:({REGEX_IDENTIFIER})|{{({REGEX_ID
 _macro_pattern = rf'(?<![\w/.-]){REGEX_MACRO_CHAR}({REGEX_IDENTIFIER})(\(\s*.+\s*({MACRO_ARG_SEPARATOR}\s*.+\s*)*\))?'
 #                   ^ experimental bs
 
+# TODO: merge var and macro functionality and untangle macro parsing mess to be able to make more macro mess
+
 class BuildEngine:
     """main machinery"""
     def __init__(self) -> None:
@@ -316,6 +318,9 @@ class BuildEngine:
                 self.pedantic_log_file("no new line at the end of file")
 
             self.log_debug("stream boundary hit")
+        except Exception as e:
+            self.log_file_error(str(e))
+            raise BuildError("stream error") from e
         finally:
             # restore state
             self.input = prev_input
@@ -350,9 +355,9 @@ class BuildEngine:
                 self.process_stream(file)
 
                 self.log_debug("file boundary hit")
-            except:
-                self.log_file_error("during file processing an error occured")
-                raise
+            except Exception as e:
+                self.log_file_error(str(e))
+                raise BuildError("file error") from e
             finally:
                 # restore state
                 self.current_file = prev_file
@@ -446,8 +451,6 @@ class BuildEngine:
 
         # fully handles a macro
         def place_macro(macro_name: str, macro_args: str):
-            self.log_debug(f"placing macro '{macro_name}'{f" (args: '{macro_args}')" if macro_args else ""}")
-
             if not macro_name in self.macros:
                 raise BuildError(f"macro '{macro_name}' not defined")
 
@@ -455,19 +458,24 @@ class BuildEngine:
             body = m.body
             action = m.action
 
-            assert bool(m.params) == bool(macro_args)
-            
-            args = [x.strip() for x in macro_args.removeprefix("(").removesuffix(")").split(MACRO_ARG_SEPARATOR)] if macro_args else None
-
-            if args is not None and m.params is not None:
-                self.assert_that(len(args) == len(m.params), "invalid number of arguments given")
-
             line_offset = 0
 
             # save state
             prev_output = self.output
             prev_alias = self.current_file_alias
             try:
+                args = None
+                self.assert_that(bool(m.params) == bool(macro_args), f"macro args presence mismatch (expected: {len(m.params) if m.params else m.params})")
+
+                if macro_args:
+                    macro_args = self.handle_macros(macro_args)
+                    args = [x.strip() for x in macro_args.removeprefix("(").removesuffix(")").split(MACRO_ARG_SEPARATOR)]
+
+                if args is not None and m.params is not None:
+                    self.assert_that(len(args) == len(m.params), f"invalid number of arguments given (expected: {len(m.params)}, got: {len(args)})")
+                
+                self.log_debug(f"placing macro '{macro_name}'{f" (args: [{f", ".join(f"'{a}'" for a in args)}])" if args else ""}")
+
                 # dynamic content fuckery
                 if action: # call to action
                     assert body is None, "unusable body"
@@ -488,15 +496,13 @@ class BuildEngine:
 
                 self.output.seek(0)
                 return self.output.read()
-            except:
+            except Exception as e:
                 self.current_file_alias = prev_alias
-                # point to macro usage
-                self.log_file_error(f"during '{macro_name}' macro expansion an error occurred")
                 # point to macro declaration
-                self.log_file_error(f"problematic '{macro_name}' macro definition",
+                self.log_file_error(str(e),
                                     override_file=m.location[0] if m.location else None,
                                     override_line=m.location[1] + line_offset if m.location else None)
-                raise
+                raise BuildError(f"during '{macro_name}' macro expansion an error occurred") from e
             finally:
                 # restore state
                 self.output = prev_output
@@ -519,6 +525,7 @@ class BuildEngine:
 
         yaml_data = yaml.safe_load(page_header)
         self.metadata = Metadata()
+        self.metadata.version = yaml_data.get("version")
         self.metadata.title = yaml_data.get("title")
         self.metadata.author = yaml_data.get("author")
         
