@@ -26,7 +26,7 @@ if platform.system() == "Windows":
 class _AncorAddingParser(_WritingParser):
     def handle_starttag(self, tag, attrs):
         if "id" in (dattrs := dict(attrs)):
-            self.write(f"<a name=\"{html.escape(dattrs["id"])}\"></a>")
+            self.write(f"<a name=\"{html.escape(dattrs["id"])}\"></a>\n")
 
         super().handle_starttag(tag, attrs)
 
