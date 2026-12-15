@@ -24,7 +24,7 @@ from .renderers import Renderer, RendererConfig
 
 # cfg order: file, cmd
 
-PER_LINE_VERBOSITY = True
+PER_LINE_VERBOSITY = False
 
 _variable_pattern = rf'{REGEX_VARIABLE_CHAR}(?:({REGEX_IDENTIFIER})|{{({REGEX_IDENTIFIER})(?:{VARIABLE_FORMAT_SEPARATOR}([a-z]+))?}})'
 # TODO: ?{MACRO}
@@ -409,7 +409,7 @@ class BuildEngine:
             # ignore case
             if variable_name not in vrbls:
                 if soft:
-                    self.log_debug("variable '{variable_name}' ignored")
+                    self.log_debug(f"variable '{variable_name}' ignored")
                     return match.group()
                 else:
                     self.log_file_error(f"variable '{variable_name}' is not defined")

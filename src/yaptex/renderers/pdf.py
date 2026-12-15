@@ -53,10 +53,8 @@ class PdfRenderer(Renderer):
             def link_callback(uri, basepath):
                 if uri.startswith("data:"):
                     return uri
-                if os.path.isabs(uri):
-                    raise NotImplementedError
 
-                self.log_debug(f"resolving '{uri}' ('{basepath}')")
+                assert not os.path.isabs(uri)
 
                 def dir_of_file(path):
                     # macos platform fuckery
@@ -69,7 +67,7 @@ class PdfRenderer(Renderer):
                 else:
                     result = os.path.join(dir_of_file(os.path.join(filedir, basepath)), uri)
                                 
-                self.log_debug(f"resulting '{result}'")
+                self.log_debug(f"resolve (basepath: '{os.path.relpath(basepath)}'):\n   '{uri}'\n    ↓\n   '{os.path.relpath(result)}'")
                 return result
 
             with io.StringIO() as buffer:

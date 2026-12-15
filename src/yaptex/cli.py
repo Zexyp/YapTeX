@@ -85,12 +85,13 @@ def _render_target(please_render_file, data_is_from, rargsarg, metadata: Metadat
     target_output_dir = f".yaptex-cache/{slugify(target.identifier)}"
     shutil.rmtree(target_output_dir)
 
-    def render_dependencies(renderer: Renderer, file: str, config: RendererConfig, output_d: str = None) -> str:
+    def render_dependencies(renderer: Renderer, source_file: str, config: RendererConfig, output_d: str = None) -> str:
         """recursion"""
 
         if renderer.depends_on:
             dep_conf = renderer.depends_on.parse_config({})
-            file = render_dependencies(renderer.depends_on(), file, dep_conf)
+            log_debug(f"rendering dependecy from {source_file}")
+            source_file = render_dependencies(renderer.depends_on(), source_file, dep_conf)
         
         log_info(f"renderer '{renderer.identifier}'")
         
@@ -100,7 +101,7 @@ def _render_target(please_render_file, data_is_from, rargsarg, metadata: Metadat
         rarg_ident = f"{renderer.identifier}{RARG_IDENTIFIER_SEP}"
         filtered_rargs = {k.removeprefix(rarg_ident): v for k, v in rargs.items() if k.startswith(rarg_ident)}
         
-        return renderer.render(file, render_output, config or renderer.parse_config({}), metadata)
+        return renderer.render(source_file, render_output, config or renderer.parse_config({}), metadata)
 
     outfile = render_dependencies(renderer, please_render_file, target.renderer_config, output_d=target_output_dir)
 

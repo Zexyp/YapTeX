@@ -258,7 +258,7 @@ class PageBreakDirective(Directive):
 
     def handle(self, line, engine):
         # sketchy
-        engine.feed_raw('<div style="break-after: always; page-break-after: always;"></div>\n') #<pdf:nextpage/>
+        engine.feed_raw('\n<div style="break-after: always; page-break-after: always;"></div>\n\n') #<pdf:nextpage/>
 
 
 class LineDirective(Directive):
