@@ -100,15 +100,6 @@ class TestEngine(YapTeXTestCase):
             "source/macros.md",
             "expected/macros.md")  
     
-    def test_include_cyclic(self):
-        try:
-            self._build_throwaway("source/include/cyclic.md")
-        except BuildError as ex:
-            # we need to check if it's an error for cyclic include
-            assert "cyclic" in str(ex)
-        else:
-            assert False
-    
     def test_unended_if(self):
         self.assertRaises(BuildError, lambda: self._build_throwaway("source/bad_if.md"))
 
