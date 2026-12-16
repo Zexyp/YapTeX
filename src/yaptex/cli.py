@@ -106,7 +106,7 @@ def _render_target(please_render_file, data_is_from, rargsarg, metadata: Metadat
 
     outfile = render_dependencies(renderer, please_render_file, target.renderer_config, output_d=target_output_dir)
 
-    realput = outfile
+    realoutfile = outfile
     if target.copy:
         # copy out
         for copy_src, copy_dest in target.copy.items():
@@ -127,7 +127,7 @@ def _render_target(please_render_file, data_is_from, rargsarg, metadata: Metadat
             else:
                 shutil.copy(realsrc, realput)
     
-    log_info(f"output: '{realput}'")
+    log_info(f"output: '{realoutfile}'")
 
 def _build(args) -> tuple[Metadata, Target]:
     """no comment"""
